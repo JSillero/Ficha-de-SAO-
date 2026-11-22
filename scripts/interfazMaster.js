@@ -881,9 +881,10 @@ function protagonistas() {
             }
         }
     }
-    // Los del máster: el de la ficha con sus valores de ahora; el resto, de su copia guardada
+    // Los del máster que están en la sesión (la cabecera): el de la ficha con sus valores de ahora; el resto, de su
+    // copia guardada. Los guardados fuera de la sesión no salen
     const enFicha = ctx.personaje();
-    for (const { id } of master.todos()) {
+    for (const { id } of master.todos().filter(p => master.enSesion(p.id))) {
         let pj = id === enFicha.idPersonaje ? enFicha : null;
         if (!pj) {
             const json = master.datosPersonaje(id)?.json;
@@ -922,7 +923,7 @@ function pintarProtagonistas(refrescar = true) {
     const mostrados = (p) => sinUw && p.uw && p.statsSinUw ? p.statsSinUw : p.stats;
     if (!lista.length) {
         panel.innerHTML = `<h3 class="panel-protagonistas-titulo">Protagonistas</h3>
-            <p class="lista-vacia">No hay protagonistas. Salen los personajes marcados como protagonista de los jugadores de tu sala y los tuyos.</p>`;
+            <p class="lista-vacia">No hay protagonistas. Salen los personajes marcados como protagonista de los jugadores de tu sala y los tuyos de la sesión.</p>`;
         return;
     }
     const nombreActual = borrador?.nombre || (borrador?.esNpc ? "Este NPC" : "Este personaje");
