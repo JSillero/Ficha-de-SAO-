@@ -31,7 +31,8 @@
  *       miembros: { instancia: { jugador, nombre, vida, pa, nivel, estados, orden } } }
  *       grupo de hasta 6 personajes; solo lo escuchan sus integrantes. vida y pa son fracciones (0-1)
  * - salas/{codigo}/eventos/{auto}: { jugador, evento, creado }     evento = JSON de eventos.js
- * - salas/{codigo}/artes/{id}: { autor, nombreAutor, nombre, arte, actualizado }   arte = JSON del arte
+ * - salas/{codigo}/catalogoArtes/{n}: { artes: { <id>: { autor, nombreAutor, nombre, arte, categoria, actualizado } }, migrado? }
+ *   arte = JSON del arte; pocas páginas (< 800 KB). La colección antigua salas/{codigo}/artes/{id} solo se lee para migrarla
  * - compendios/{uid}: { paginas, actualizado }                     compendio de NPC del máster (compendio.js):
  *   compendios/{uid}/paginas/{n}: { plantillas }                   índice y páginas de < 1 MB (texto JSON)
  * - compendiosObjetos/{uid}: { paginas, actualizado }              objetos comunes del máster (compendioObjetos.js):
@@ -181,10 +182,51 @@ export function alSalirGrupo(cb) { oyentes.salidaGrupo.add(cb); return () => oye
 export function alCambiarEstadosSala(cb) { oyentes.estadosSala.add(cb); return () => oyentes.estadosSala.delete(cb); }
 /** cb(lista) con los jefes visibles de la sala (getJefesSala), cada vez que cambia el documento de la sala */
 export function alCambiarJefes(cb) { oyentes.jefes.add(cb); return () => oyentes.jefes.delete(cb); }
-export function getJefesSala() { return jefesSala.map(j => ({ ...j, barras: [...j.barras], estados: [...j.estados] })); }
+export function getJefesSala() {
+    return jefesSala.map(j => ({ ...j, barras: [...j.barras], estados: [...j.estados], turno: turnoVisto(`p:${j.id}`, j.turno) }));
+}
 /** cb(lista) con los NPC normales del máster de la sala (getNpcsSala), cada vez que cambia el documento de la sala */
 export function alCambiarNpcs(cb) { oyentes.npcs.add(cb); return () => oyentes.npcs.delete(cb); }
-export function getNpcsSala() { return npcsSala.map(n => ({ ...n, estados: [...n.estados] })); }
+export function getNpcsSala() { return npcsSala.map(n => ({ ...n, estados: [...n.estados], turno: turnoVisto(`p:${n.id}`, n.turno) })); }
+
+/* Turnos ________________________________________________________________________
+ * El turno (hora del último Play, 0 = sin turno) viaja en los eventos turnoSala y turnoTambien, no en escrituras:
+ * pulsar Play no escribe nada aparte. Aquí se apunta lo que llega (claves "i:<instancia>" y "p:<idPersonaje>") y
+ * manda sobre el campo turno guardado en el grupo, los estados y la cabecera de los NPC, que solo sirve para quien
+ * entra después (va con la siguiente escritura de esos datos, cuando cambia otra cosa). */
+const turnosVistos = new Map();
+const turnoVisto = (clave, guardado) => (turnosVistos.has(clave) ? turnosVistos.get(clave) : Number(guardado) || 0);
+
+/** Turnos de la sala que llegan por evento (de quien los emite, jugador = su uid): lista de instancias, hora en ms
+ *  (0 = sin turno). Solo se aceptan instancias de ese jugador (las "m-…" solo del máster de la sala). */
+export function apuntarTurnos(jugador, instancias, hora) {
+    if (!estado.sala) return;
+    const turno = Math.max(0, Math.trunc(Number(hora) || 0));
+    let cambia = false;
+    for (const valor of (Array.isArray(instancias) ? instancias : []).slice(0, 30)) {
+        const instancia = String(valor ?? "").slice(0, 90);
+        if (!instancia) continue;
+        let id = null;
+        if (instancia.startsWith("m-")) {
+            if (jugador !== estado.sala.master) continue;
+            id = instancia.slice(2);
+        } else {
+            const p = personajesSala.find(x => x.instancia === instancia && x.jugador === jugador);
+            if (!p) continue;
+            id = p.id;
+        }
+        turnosVistos.set(`i:${instancia}`, turno);
+        if (id) turnosVistos.set(`p:${id}`, turno);
+        cambia = true;
+    }
+    if (cambia) avisarTurnos();
+}
+function avisarTurnos() {
+    avisar("grupo", getGrupo());
+    avisar("npcs", getNpcsSala());
+    avisar("jefes", getJefesSala());
+    if (masterEnSala()) avisar("estadosSala", getEstadosSala());
+}
 
 export function getEstado() { return copiaEstado(); }
 export function getPersonajesSala() { return personajesSala.map(p => ({ ...p })); }
@@ -273,7 +315,8 @@ function registroRepetido(uid, nombre, id, registro = datosSala?.registro) {
 /** Registro de la sala ({ uid: { idPersonaje: { nombre } } }) */
 export const getRegistroSala = () => structuredClone(datosSala?.registro ?? {});
 /** Modo máster: estados de los personajes de los jugadores */
-export const getEstadosSala = () => structuredClone(estadosSala);
+export const getEstadosSala = () => Object.fromEntries(Object.entries(structuredClone(estadosSala))
+    .map(([id, e]) => [id, { ...e, turno: turnoVisto(`p:${id}`, e.turno) }]));
 
 /** ¿El personaje de esta pestaña está oculto por el máster? */
 export function personajeLocalOculto() {
@@ -639,6 +682,9 @@ function cargarEstadisticas(datos) {
     }));
 }
 
+/* Copia sin el campo turno, para comparar si hay que escribir (el turno solo no se escribe: ver apuntarTurnos) */
+const sinTurno = ({ turno: _turno, ...resto }) => resto;
+
 let ultimoEstadoSala = null; // último estado que ha dado la ficha
 let estadoSalaEscrito = null; // id + JSON de lo último escrito
 let ultimoEstadoMascota = null; // último estado de la mascota invocada
@@ -674,13 +720,17 @@ export async function publicarEstadoSala(datos) {
         // Las mismas sin las habilidades del Underworld (solo con uw): el máster compara en el panel de protagonistas.
         // Solo se escribe si hay (las reglas de firestore.rules deben admitir statsSinUw)
         ...(datos.uw === true && cargarEstadisticas(datos.statsSinUw) ? { statsSinUw: cargarEstadisticas(datos.statsSinUw) } : {}),
+        // Con las habilidades del Underworld rellenadas pero sin habilitar: como serían habilitándolas (solo sin uw;
+        // las reglas de firestore.rules deben admitir statsConUw)
+        ...(datos.uw !== true && cargarEstadisticas(datos.statsConUw) ? { statsConUw: cargarEstadisticas(datos.statsConUw) } : {}),
         // Notoriedad (franja de color) y alerta del sistema (contador oculto): solo las lee el máster
         notoriedad: enteroPositivo(datos.notoriedad),
         alerta: enteroPositivo(datos.alerta),
         // Sus cristales de mascota: el máster los ve y los revisa
         mascotas: cargarMascotasEstado(datos.mascotas)
     };
-    const clave = `${estado.sala.codigo}|${personajeLocal.id}|${JSON.stringify(documento)}`;
+    // El turno solo no provoca escritura (viaja en los eventos de turno): va con la siguiente que haya
+    const clave = `${estado.sala.codigo}|${personajeLocal.id}|${JSON.stringify(sinTurno(documento))}`;
     if (clave === estadoSalaEscrito) return;
     estadoSalaEscrito = clave;
     try {
@@ -710,7 +760,7 @@ export async function publicarEstadoMascota(datos) {
         turno: Math.max(0, Math.trunc(Number(datos.turno) || 0)),
         notoriedad: enteroPositivo(datos.notoriedad), mascota: true, pendientes: enteroPositivo(datos.pendientes)
     };
-    const clave = `${estado.sala.codigo}|${datos.id}|${JSON.stringify(documento)}`;
+    const clave = `${estado.sala.codigo}|${datos.id}|${JSON.stringify(sinTurno(documento))}`;
     if (clave === estadoMascotaEscrito) return;
     estadoMascotaEscrito = clave;
     try {
@@ -784,7 +834,7 @@ export async function entrarSala(codigo, { actividad = Date.now() } = {}) {
     escribirSalaLocal({ codigo, nombre: datos.nombre, master: datos.master, actividad: ultimaActividad });
     escucharSala(codigo);
     Object.entries(gruposGuardados).forEach(([inst, id]) => escucharGrupo(inst, id, { reanudando: true }));
-    limpiarEventosAntiguos(codigo);
+    if (datos.master === uid) limpiarEventosAntiguos(codigo); // solo el máster, como mucho cada 12 h
     avisar("estado", copiaEstado());
     // El máster ve tu vida, PA... en su cabecera: se publica ya lo último que dio la ficha
     if (ultimoEstadoSala) publicarEstadoSala(ultimoEstadoSala).catch(error => console.warn("No se pudo publicar tu estado:", error));
@@ -908,22 +958,35 @@ export async function probarDesconexion() {
     return `${respuesta.status} ${respuesta.ok ? "OK: el personaje ha salido de la sala (recarga para volver)" : await respuesta.text()}`;
 }
 
-/* Los pop-ups solo sirven en directo: al entrar en una sala se borran los de más de un día.
- * Las reglas permiten borrar los de más de 24 h; aquí se usan 25 h de margen por si el reloj del
- * ordenador va adelantado (si el lote incluyera uno no permitido, fallaría entero). */
+/* Los pop-ups solo sirven en directo: se borran los de más de HORAS_CONSERVAR_EVENTOS (las reglas permiten borrar los
+ * de más de 24 h; 25 h de margen por si el reloj del ordenador va adelantado, si el lote incluyera uno no permitido
+ * fallaría entero). Para borrarlos hay que leerlos (1 lectura + 1 borrado cada uno; la política TTL de Firestore no
+ * está en el plan gratuito). Solo lo hace el máster al entrar, y como mucho una vez cada HORAS_ENTRE_LIMPIEZAS por
+ * sala (fichaSAO.limpiezaEventos en localStorage): así no se paga dos veces si entran varios a la vez, ni la lectura
+ * mínima en cada recarga. */
 const HORAS_CONSERVAR_EVENTOS = 25;
-const MAX_EVENTOS_LIMPIEZA = 400;
+const HORAS_ENTRE_LIMPIEZAS = 12;
+const MAX_EVENTOS_LIMPIEZA = 400; // por lote
+const MAX_LOTES_LIMPIEZA = 5; // por entrada (lo que quede, la próxima vez)
+const CLAVE_LIMPIEZA_EVENTOS = "fichaSAO.limpiezaEventos";
 
 async function limpiarEventosAntiguos(codigo) {
+    let ultimas = {};
+    try { ultimas = JSON.parse(leerLocal(CLAVE_LIMPIEZA_EVENTOS)) ?? {}; } catch { ultimas = {}; }
+    if (Date.now() - (Number(ultimas[codigo]) || 0) < HORAS_ENTRE_LIMPIEZAS * HORA_MS) return;
     try {
         const { db, f } = sdk;
         const limite = f.Timestamp.fromMillis(Date.now() - HORAS_CONSERVAR_EVENTOS * HORA_MS);
-        const viejos = await f.getDocs(f.query(f.collection(db, "salas", codigo, "eventos"),
-            f.where("creado", "<", limite), f.limit(MAX_EVENTOS_LIMPIEZA)));
-        if (viejos.empty) return;
-        const lote = f.writeBatch(db);
-        viejos.docs.forEach(d => lote.delete(d.ref));
-        await lote.commit();
+        for (let i = 0; i < MAX_LOTES_LIMPIEZA; i++) {
+            const viejos = await f.getDocs(f.query(f.collection(db, "salas", codigo, "eventos"),
+                f.where("creado", "<", limite), f.limit(MAX_EVENTOS_LIMPIEZA)));
+            if (viejos.empty) break;
+            const lote = f.writeBatch(db);
+            viejos.docs.forEach(d => lote.delete(d.ref));
+            await lote.commit();
+            if (viejos.size < MAX_EVENTOS_LIMPIEZA) break;
+        }
+        escribirLocal(CLAVE_LIMPIEZA_EVENTOS, JSON.stringify({ ...ultimas, [codigo]: Date.now() }));
     } catch (error) {
         console.warn("No se pudieron borrar los pop-ups antiguos de la sala:", error);
     }
@@ -947,6 +1010,10 @@ function dejarSala() {
     estadosSala = {};
     jefesSala = [];
     npcsSala = [];
+    turnosVistos.clear();
+    paginasArtes = new Map();
+    artesAntiguas = null;
+    comprobandoAntiguas = null;
     avisar("artesSala", []);
     avisar("personajes", []);
     avisar("estadosSala", {});
@@ -1080,6 +1147,7 @@ function escucharSala(codigo) {
                 return [d.id, {
                     ...datos, stats: cargarEstadisticas(datos.stats), uw: datos.uw === true,
                     statsSinUw: datos.uw === true ? cargarEstadisticas(datos.statsSinUw) : null,
+                    statsConUw: datos.uw !== true ? cargarEstadisticas(datos.statsConUw) : null,
                     notoriedad: enteroPositivo(datos.notoriedad), alerta: enteroPositivo(datos.alerta),
                     mascotas: cargarMascotasEstado(datos.mascotas), mascota: datos.mascota === true, pendientes: enteroPositivo(datos.pendientes)
                 }];
@@ -1102,17 +1170,17 @@ function escucharSala(codigo) {
         });
     }, error => console.warn("Error escuchando los eventos de la sala:", error)));
 
-    // Catálogo compartido de la sala
-    dejarDeEscuchar.push(f.onSnapshot(f.collection(db, "salas", codigo, "artes"), instantanea => {
-        const artes = instantanea.docs.flatMap(d => {
+    // Catálogo compartido de la sala: unas pocas páginas (catalogoArtes), no un documento por arte
+    dejarDeEscuchar.push(f.onSnapshot(f.collection(db, "salas", codigo, "catalogoArtes"), instantanea => {
+        if (estado.sala?.codigo !== codigo) return;
+        paginasArtes = new Map(instantanea.docs.map(d => {
             const datos = d.data();
-            try {
-                return [{ id: d.id, autor: datos.autor, nombreAutor: datos.nombreAutor, categoria: datos.categoria ?? null, arte: JSON.parse(datos.arte) }];
-            } catch {
-                return [];
-            }
-        });
-        avisar("artesSala", artes);
+            return [Number(d.id), { artes: datos.artes && typeof datos.artes === "object" ? datos.artes : {}, migrado: datos.migrado === true,
+                bytes: bytesDe(datos) }];
+        }).filter(([n]) => Number.isInteger(n) && n >= 0));
+        if ([...paginasArtes.values()].some(p => p.migrado)) artesAntiguas = null;
+        else comprobarArtesAntiguas(codigo);
+        avisar("artesSala", listaArtesSala());
     }, error => console.warn("Error escuchando las artes de la sala:", error)));
 }
 
@@ -1284,7 +1352,10 @@ function grupoPublico(id, datos, instancia) {
 /** Grupo de un personaje de esta pestaña (por defecto, el que actúa ahora), o null */
 export const getGrupo = (instancia = instanciaActual()) => {
     const g = grupos.get(instancia);
-    return g?.datos ? structuredClone(g.datos) : null;
+    if (!g?.datos) return null;
+    const datos = structuredClone(g.datos);
+    datos.miembros.forEach(m => { m.turno = turnoVisto(`i:${m.instancia}`, m.turno); });
+    return datos;
 };
 /** ¿Esa instancia está en el grupo de un personaje de esta pestaña (por defecto, el que actúa ahora)? */
 export const enMiGrupo = (otra, instancia = instanciaActual()) =>
@@ -1470,7 +1541,7 @@ async function sincronizarMascotaGrupo() {
         const comparable = { jugador: actual.jugador, propietario: actual.propietario, nombre: actual.nombre, notoriedad: actual.notoriedad,
             vida: actual.vida, pa: actual.pa, nivel: actual.nivel, estados: actual.estados, iniciativa: actual.iniciativa, turno: actual.turno,
             ...(actual.pvMax !== null ? { pv: actual.pv, pvMax: actual.pvMax } : {}) };
-        if (JSON.stringify(comparable) === JSON.stringify(deseado)) return;
+        if (JSON.stringify(sinTurno(comparable)) === JSON.stringify(sinTurno(deseado))) return;
     }
     await f.updateDoc(refGrupo(f, db, g.id), { [`mascotas.${mascotaLocal.instancia}`]: deseado, ultimaMascota: mascotaLocal.instancia });
 }
@@ -1484,25 +1555,24 @@ async function quitarMascotasDelGrupo(g, f, db) {
 }
 
 /**
- * Turno: pulsar Play (o empezar a la vez por tener la misma iniciativa) lo publica al momento, sin esperar,
- * en el grupo y en el estado para el máster. 0 = sin turno (zona segura o descanso).
- * id: el personaje (en modo máster, el suyo que empieza; sin él, el de la pestaña).
+ * Turno de un personaje de esta pestaña (Play, empezar a la vez por tener la misma iniciativa, o 0 = sin turno en
+ * zona segura o al descansar). No escribe nada: los demás lo saben por los eventos de turno (apuntarTurnos); aquí
+ * solo se apunta para que vaya con la siguiente escritura del grupo y del estado para el máster.
+ * id: el personaje (en modo máster, el suyo; sin él, el de la pestaña). Devuelve su instancia.
  */
-export async function publicarTurno(turno, id = personajeLocal.id) {
+export function publicarTurno(turno, id = personajeLocal.id) {
     const instancia = instanciaDeId(id);
     const hora = Math.max(0, Math.trunc(Number(turno) || 0));
     estadosGrupo.set(instancia, { ...(estadosGrupo.get(instancia) ?? ESTADO_GRUPO_INICIAL), turno: hora });
-    if (ultimoEstadoSala && !masterEnSala()) ultimoEstadoSala = { ...ultimoEstadoSala, turno: hora };
-    // La mascota: su entrada del grupo y su estado para el máster, ya
     if (instancia && instancia === mascotaLocal.instancia) {
         if (ultimoEstadoMascota) ultimoEstadoMascota = { ...ultimoEstadoMascota, turno: hora };
-        await Promise.all([sincronizarMascotaGrupo(), ultimoEstadoMascota ? publicarEstadoMascota(ultimoEstadoMascota) : null]);
-        return;
+    } else if (ultimoEstadoSala && !masterEnSala()) {
+        ultimoEstadoSala = { ...ultimoEstadoSala, turno: hora };
     }
-    await Promise.all([
-        sincronizarEntrada(instancia),
-        ultimoEstadoSala && !masterEnSala() ? publicarEstadoSala(ultimoEstadoSala) : null
-    ]);
+    if (instancia) turnosVistos.set(`i:${instancia}`, hora);
+    if (id) turnosVistos.set(`p:${id}`, hora);
+    if (estado.sala) avisarTurnos(); // p. ej. el máster ve parpadear a su jefe en #hudJefes
+    return instancia;
 }
 
 /** Publica la vida, PA (fracciones), nivel, estados, iniciativa y turno de un personaje en su grupo, solo si han
@@ -1524,7 +1594,8 @@ async function sincronizarEntrada(instancia) {
         nivel: propio.nivel, estados: propio.estados, iniciativa: propio.iniciativa, turno: propio.turno,
         ...(propio.pvMax !== null ? { pv: propio.pv, pvMax: propio.pvMax } : {}),
         ...(propio.pesadilla ? { pesadilla: true } : {}) };
-    if (JSON.stringify(actual) === JSON.stringify(deseado)) return;
+    // El turno solo no provoca escritura (viaja en los eventos de turno): va con la siguiente que haya
+    if (JSON.stringify(sinTurno(actual)) === JSON.stringify(sinTurno(deseado))) return;
     const { db, f } = sdk;
     const cambios = { [`miembros.${instancia}`]: { ...deseado, orden: propio.orden } };
     if (!g.datos.soyLider) cambios.ultimo = instancia;
@@ -1556,9 +1627,90 @@ export async function expulsar(jugador) {
     });
 }
 
-/* Artes compartidas de la sala ________________________________________________ */
+/* Artes compartidas de la sala ________________________________________________
+ * salas/{codigo}/catalogoArtes/{n} = { artes: { <id>: { autor, nombreAutor, nombre, arte (JSON), categoria,
+ * actualizado } }, migrado? }. Todas en pocas páginas (de menos de MAX_BYTES_PAGINA_ARTES) para que entrar o recargar
+ * cueste una lectura por página y no una por arte. Cada cambio toca solo su clave (setDoc con merge), así dos
+ * personas pueden añadir a la vez; las reglas comprueban el autor de esa clave.
+ * Antes eran un documento por arte (salas/{codigo}/artes/{id}): la primera vez que entra el máster las pasa a las
+ * páginas y marca la página 0 con migrado. Mientras no lo haga, cada uno las lee una vez al entrar (artesAntiguas). */
+const MAX_BYTES_PAGINA_ARTES = 800000; // el límite de un documento es 1 MiB
+let paginasArtes = new Map(); // n → { artes, migrado, bytes }
+let artesAntiguas = null; // { id: entrada } de la colección antigua, o null si no se han leído o ya están migradas
+let comprobandoAntiguas = null; // código de la sala en la que ya se han leído (una vez por entrada)
 
-/** id (también id del documento): minúsculas, para que valga como id de arte ("sala-xxxx") */
+const bytesDe = (datos) => new TextEncoder().encode(JSON.stringify(datos ?? null)).length;
+
+/* Lista para la ficha: [{ id, autor, nombreAutor, categoria, arte }] (las de las páginas mandan sobre las antiguas) */
+function listaArtesSala() {
+    const todas = { ...(artesAntiguas ?? {}) };
+    [...paginasArtes.values()].forEach(p => Object.assign(todas, p.artes));
+    return Object.entries(todas).sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, datos]) => {
+        try {
+            return [{ id, autor: datos.autor, nombreAutor: datos.nombreAutor, categoria: datos.categoria ?? null, arte: JSON.parse(datos.arte) }];
+        } catch {
+            return [];
+        }
+    });
+}
+
+/* Sin la marca de migrado: el máster pasa las antiguas a las páginas; los demás las leen para verlas (una vez) */
+function comprobarArtesAntiguas(codigo) {
+    if (comprobandoAntiguas === codigo) return;
+    comprobandoAntiguas = codigo;
+    const { db, f } = sdk;
+    f.getDocs(f.collection(db, "salas", codigo, "artes")).then(async viejas => {
+        if (estado.sala?.codigo !== codigo) return;
+        const entradas = Object.fromEntries(viejas.docs.map(d => {
+            const { autor, nombreAutor, nombre, arte, categoria, actualizado } = d.data();
+            return [d.id, { autor, nombreAutor: String(nombreAutor ?? ""), nombre: String(nombre ?? ""), arte, categoria: categoria ?? null, actualizado: actualizado ?? null }];
+        }));
+        if (estado.sala.master !== estado.usuario?.uid) {
+            artesAntiguas = entradas;
+            avisar("artesSala", listaArtesSala());
+            return;
+        }
+        await migrarArtesAntiguas(codigo, entradas, viejas.docs.map(d => d.ref));
+    }).catch(error => console.warn("No se pudieron leer las artes antiguas de la sala:", error));
+}
+
+/* Máster: pasa las artes antiguas a las páginas (sin pisar las que ya están en ellas), marca la página 0 y borra los
+   documentos antiguos. Una sola vez por sala (sin artes antiguas, solo escribe la marca) */
+async function migrarArtesAntiguas(codigo, entradas, refsViejas) {
+    const { db, f } = sdk;
+    const yaEstan = new Set([...paginasArtes.values()].flatMap(p => Object.keys(p.artes)));
+    const bytes = new Map([...paginasArtes].map(([n, p]) => [n, p.bytes]));
+    const porPagina = new Map([[0, {}]]);
+    for (const [id, entrada] of Object.entries(entradas)) {
+        if (yaEstan.has(id)) continue;
+        const n = paginaLibre(bytes, bytesDe(entrada));
+        bytes.set(n, (bytes.get(n) ?? 0) + bytesDe(entrada));
+        if (!porPagina.has(n)) porPagina.set(n, {});
+        porPagina.get(n)[id] = entrada;
+    }
+    const lote = f.writeBatch(db);
+    porPagina.forEach((artes, n) => lote.set(f.doc(db, "salas", codigo, "catalogoArtes", String(n)),
+        { artes, ...(n === 0 ? { migrado: true } : {}) }, { merge: true }));
+    await lote.commit();
+    // Los antiguos, en lotes de 400
+    for (let i = 0; i < refsViejas.length; i += 400) {
+        const borrado = f.writeBatch(db);
+        refsViejas.slice(i, i + 400).forEach(ref => borrado.delete(ref));
+        await borrado.commit();
+    }
+}
+
+/* Página donde cabe una entrada de ese tamaño: la última si cabe, si no una nueva (bytes: n → bytes) */
+function paginaLibre(bytes, tamano) {
+    if (!bytes.size) return 0;
+    const ultima = Math.max(...bytes.keys());
+    return (bytes.get(ultima) ?? 0) + tamano < MAX_BYTES_PAGINA_ARTES ? ultima : ultima + 1;
+}
+
+/* Página en la que está un arte, o null */
+const paginaDeArte = (id) => [...paginasArtes].find(([, p]) => id in p.artes)?.[0] ?? null;
+
+/** id (también clave en la página): minúsculas, para que valga como id de arte ("sala-xxxx") */
 const nuevoIdArteSala = () => `sala-${codigoAleatorio(10).toLowerCase()}`;
 
 /**
@@ -1572,21 +1724,32 @@ export async function guardarArteSala(arte, id = null, { categoria = null, autor
     id ??= nuevoIdArteSala();
     // En el catálogo no van los datos de la ficha (id propio, de dónde salió, si está equipada)
     const { id: _id, idCatalogo: _origen, equipada: _equipada, ...datosArte } = arte;
-    await f.setDoc(f.doc(db, "salas", estado.sala.codigo, "artes", id), {
+    const entrada = {
         autor: autorOriginal?.autor ?? uid,
-        nombreAutor: autorOriginal ? String(autorOriginal.nombreAutor ?? "") : estado.usuario.nombre,
-        nombre: datosArte.nombre,
+        nombreAutor: String((autorOriginal ? autorOriginal.nombreAutor : estado.usuario.nombre) ?? "").slice(0, 80),
+        nombre: String(datosArte.nombre ?? ""),
         arte: JSON.stringify(datosArte),
-        categoria: categoria ? String(categoria).slice(0, 59) : null,
-        actualizado: f.serverTimestamp()
-    });
+        categoria: categoria ? String(categoria).slice(0, 59) : null
+    };
+    const n = paginaDeArte(id) ?? paginaLibre(new Map([...paginasArtes].map(([k, p]) => [k, p.bytes])), bytesDe(entrada));
+    await f.setDoc(f.doc(db, "salas", estado.sala.codigo, "catalogoArtes", String(n)),
+        { artes: { [id]: { ...entrada, actualizado: f.serverTimestamp() } } }, { merge: true });
     return id;
 }
 
 export async function borrarArteSala(id) {
     const { db, f } = exigirUsuario();
     if (!estado.sala) return;
-    await f.deleteDoc(f.doc(db, "salas", estado.sala.codigo, "artes", id));
+    const n = paginaDeArte(id);
+    if (n !== null) {
+        await f.setDoc(f.doc(db, "salas", estado.sala.codigo, "catalogoArtes", String(n)), { artes: { [id]: f.deleteField() } }, { merge: true });
+    }
+    // Aún sin migrar (sigue en la colección antigua)
+    if (artesAntiguas && id in artesAntiguas) {
+        await f.deleteDoc(f.doc(db, "salas", estado.sala.codigo, "artes", id));
+        delete artesAntiguas[id];
+        avisar("artesSala", listaArtesSala());
+    }
 }
 
 /* Personajes en la nube _______________________________________________________ */

@@ -80,9 +80,27 @@ function tiradaMediaSigilo(pj) {
  *  protagonistas del máster), o null si no las tiene habilitadas. Calcula sobre una copia: no toca el personaje. */
 export function estadisticasSinUnderworld(pj) {
     if (!pj?.tieneUnderworldActivo?.()) return null;
+    return estadisticasConHabilitado(pj, false);
+}
+
+/** ¿Tiene habilidades del Underworld rellenadas (alguna > 0) pero sin habilitar? (personaje del Underworld, no NPC) */
+export function tieneUnderworldSinHabilitar(pj) {
+    return Boolean(pj && !pj.esNpc && pj.esUnderworld && !pj.underworldHabilitado
+        && Object.values(pj.habilidadesUnderworld ?? {}).some(v => Number(v) > 0));
+}
+
+/** Estadísticas de protagonista como si tuviera habilitadas las habilidades del Underworld que tiene rellenadas (para
+ *  el panel de protagonistas y la ficha en modo lectura del máster), o null si no las tiene rellenadas sin habilitar.
+ *  Calcula sobre una copia: no toca el personaje. */
+export function estadisticasConUnderworld(pj) {
+    if (!tieneUnderworldSinHabilitar(pj)) return null;
+    return estadisticasConHabilitado(pj, true);
+}
+
+function estadisticasConHabilitado(pj, habilitado) {
     const copia = new PJ();
     copia.cargarJSON(JSON.parse(pj.toJSONString()));
-    copia.underworldHabilitado = false;
+    copia.underworldHabilitado = habilitado;
     copia.calcularCaracteristicas();
     return estadisticasProtagonista(copia);
 }

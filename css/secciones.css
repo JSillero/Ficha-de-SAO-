@@ -5790,6 +5790,66 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     color: #888;
 }
 
+/* Modo lectura del máster (htmlUnderworldLectura en interfazMaster.js, pintarUnderworldLectura en interfaz.js):
+   bajo las características, habilidades del Underworld del jugador y sus estadísticas con y sin ellas. En la ficha:
+   dorado y gris, sin el azul de las ventanas */
+.bloque-uw-lectura[hidden] {
+    display: none;
+}
+
+.bloque-uw-lectura {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.habilidades-uw-lectura {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.habilidades-uw-lectura li {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 2px 10px;
+    border: 1px solid #e3d3a6;
+    border-radius: 999px;
+    background: #fff;
+    font-size: 12px;
+    color: #5a5a5a;
+}
+
+.habilidades-uw-lectura strong {
+    color: #8a6d2a;
+    font-size: 13px;
+}
+
+.habilidades-uw-lectura small {
+    color: #888;
+}
+
+.tabla-uw-lectura .actual {
+    border-left: 2px solid #e3d3a6;
+    color: #8a6d2a;
+    font-weight: normal;
+}
+
+.tabla-uw-lectura td.cambia {
+    color: #EBA601;
+    font-weight: bold;
+}
+
+.nota-uw-lectura {
+    margin: 0;
+    font-size: 12px;
+    color: #888;
+}
+
 /* Una columna: el panel va encima del formulario, con su propio scroll */
 @media (max-width: 1024px) {
     #modalPerfilMaster.con-protagonistas .perfil-master-cuerpo {

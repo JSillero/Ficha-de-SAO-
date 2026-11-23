@@ -3,7 +3,7 @@
  * La lógica de red está en online/servicio.js; aquí solo hay DOM. interfaz.js llama a inicializarOnline
  * con lo que necesita de la ficha (contexto) y añade las opciones al menú de opciones. */
 import * as servicio from "./online/servicio.js";
-import { configurarOrigen, setPublicador, recibirEvento, emitirPrivado, registrarManejador } from "./eventos.js";
+import { configurarOrigen, setPublicador, recibirEvento, emitirPrivado, registrarManejador, PARA_TODOS } from "./eventos.js";
 import { escaparHtml } from "./html.js";
 import { iconoSao } from "./iconos.js";
 import { ESTADOS_INFO, estiloColor } from "./estados.js";
@@ -1736,8 +1736,61 @@ export function avisarEstadoMascota(datos) {
 /** Grupo de esa instancia (por defecto, el del personaje de la ficha) */
 export const getGrupoSala = (instancia) => servicio.getGrupo(instancia);
 
-/** Tu turno (hora en ms en la que pulsaste Play, o 0): se publica al momento en el grupo y para el máster */
+/* Turnos por anunciar: hora → instancias de esta pestaña que han empezado (o terminado, hora 0) su turno. El turno
+   no se escribe en el grupo ni en los estados: viaja en un evento. Quien pulsa Play lo manda en su turnoSala
+   (tomarTurnosPorAnunciar); los que empiezan a la vez (misma iniciativa) y los que vuelven a 0 salen juntos, al
+   terminar lo que se está haciendo, en un solo evento turnoTambien. */
+const turnosPorAnunciar = new Map();
+let temporizadorTurnos = null;
+
+/** Tu turno (hora en ms en la que pulsaste Play, o 0) o el de otro personaje de esta pestaña: se apunta y se anuncia */
 export function avisarTurno(turno, id) {
-    servicio.publicarTurno(turno, id).catch(error => console.warn("No se pudo publicar tu turno:", error));
+    const hora = Math.max(0, Math.trunc(Number(turno) || 0));
+    const instancia = servicio.publicarTurno(hora, id);
+    if (instancia && servicio.getEstado().sala) {
+        if (!turnosPorAnunciar.has(hora)) turnosPorAnunciar.set(hora, new Set());
+        turnosPorAnunciar.get(hora).add(instancia);
+        clearTimeout(temporizadorTurnos);
+        temporizadorTurnos = setTimeout(anunciarTurnos, 0);
+    }
     if (ctx) actualizarHudGrupo();
 }
+
+/* Instancias que interesan a los demás: en modo máster, las de sus personajes ocultos solo si están en un grupo
+   (un oculto no sale en la cabecera de los jugadores) */
+function instanciasAnunciables(instancias) {
+    if (!ctx?.modoMaster) return [...instancias];
+    return [...instancias].filter(instancia => {
+        const nombre = ctx.leerPersonaje?.(instancia)?.nombre ?? "";
+        return !estaOcultoEnSala(nombre) || Boolean(servicio.getGrupo(instancia));
+    });
+}
+
+/** Quien pulsa Play: las instancias por anunciar con esa hora (la suya y las que han empezado con ella), para su
+ *  turnoSala. Ya no se anuncian aparte. */
+export function tomarTurnosPorAnunciar(hora) {
+    const instancias = turnosPorAnunciar.get(hora) ?? new Set();
+    turnosPorAnunciar.delete(hora);
+    return instanciasAnunciables(instancias);
+}
+
+function anunciarTurnos() {
+    const pendientes = [...turnosPorAnunciar];
+    turnosPorAnunciar.clear();
+    if (!servicio.getEstado().sala) return;
+    for (const [hora, instancias] of pendientes) {
+        const lista = instanciasAnunciables(instancias);
+        if (!lista.length) continue;
+        emitirPrivado("turnoTambien", { para: PARA_TODOS, turno: hora, instancias: lista })
+            .catch(error => console.warn("No se pudo avisar del turno a la sala:", error));
+    }
+}
+
+/** Un evento de turno de otra pestaña (turnoSala o turnoTambien): apunta el turno de sus instancias. Sin lista
+ *  (versiones anteriores), el de quien lo emite. */
+export function apuntarTurnosDeEvento(evento) {
+    const datos = evento?.datos ?? {};
+    const instancias = Array.isArray(datos.instancias) ? datos.instancias : [evento?.instancia];
+    servicio.apuntarTurnos(evento?.jugador, instancias, datos.turno);
+}
+registrarManejador("turnoTambien", apuntarTurnosDeEvento);

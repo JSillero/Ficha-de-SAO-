@@ -8,7 +8,7 @@ import { esReliquia, usarHabilidadReliquia, motivoNoUsarHabilidad, cargarHabilid
 import { partesDeEfecto, motivoNoUsarEfecto, usarEfectoEquipo, pasivasDeEquipo, cargarEfectos } from "./efectosEquipo.js";
 import Modificador, { TURNOS_PERMANENTE, numeroModificador, esModificadorDecimal } from "./modificador.js";
 import PJ, { HABILIDADES_UNDERWORLD } from "./PJ.js";
-import { VALORES_COMBATE, PROFESIONES, crearResumenFicha, estadisticasProtagonista, estadisticasSinUnderworld } from "./resumenFicha.js";
+import { VALORES_COMBATE, PROFESIONES, crearResumenFicha, estadisticasProtagonista, estadisticasSinUnderworld, estadisticasConUnderworld } from "./resumenFicha.js";
 import {
     VALORES_NPC, MAX_TIRADAS_NPC, MAX_PARTES_NPC, cargarTiradaNpc, parteNpc, tieneParte, partesExtra, parteQueOcupa,
     partesDeEquipoNpc, motivoNoQuitarParte, quitarParte, anadirParte, anadirBrazo, esCuerpoPorDefecto, PARTE_DE_MANO, esPesadilla
@@ -59,7 +59,7 @@ import { getInstancia } from "./instancia.js";
 import { inicializarVentanas, abrirCapa, cerrarCapa } from "./ventanas.js";
 import {
     inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
-    abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
+    abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
     guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
     esDelMasterDeSala
 } from "./interfazOnline.js";
@@ -70,7 +70,7 @@ import {
 import { inicializarMaster, restaurarMaster, guardarActivo as guardarActivoMaster, actualizarHudMaster,
     anadirFichaCargada, abrirPerfilMaster, pendientesDeNube as pendientesMasterDeNube, marcarSubido as marcarSubidoMaster,
     proveedorSala as proveedorSalaMaster, alCambiarSala as alCambiarSalaMaster, estaEnTurno as estaEnTurnoMaster,
-    alIniciarTurno as alIniciarTurnoMaster, getUltimoTurno as getUltimoTurnoMaster,
+    alIniciarTurno as alIniciarTurnoMaster, getUltimoTurno as getUltimoTurnoMaster, htmlUnderworldLectura,
     leerPersonaje as leerPersonajeMaster, conPersonaje as conPersonajeMaster, tamanoPaginaCompendio,
     retirarNpcMuerto, retirarPersonajeMuerto } from "./interfazMaster.js";
 import * as compendio from "./compendio.js";
@@ -473,6 +473,7 @@ function actualizarTodo() {
     // Modo máster: sus personajes en la cabecera, con el de la ficha al día
     actualizarHudMaster();
     aplicarBloqueoMascota(); // mascota en la ficha: solo actúa en combate
+    pintarUnderworldLectura();
     // Modo lectura: no se publica nada (la ficha es de un jugador) y no se puede tocar nada
     if (lectura) {
         actualizarBrilloTurno();
@@ -488,6 +489,20 @@ function actualizarTodo() {
     avisarEstadoGrupo(estadoParaGrupo(dueno));
     // La mascota invocada publica el suyo (su entrada del grupo y su estado para el máster)
     avisarEstadoMascota(datosMascotaParaSala());
+}
+
+/* Modo lectura del máster: bajo las características, las habilidades del Underworld del jugador y sus estadísticas
+   con y sin ellas (también si las tiene rellenadas sin habilitar). Solo se regenera si cambia */
+let htmlUwLecturaPintado = null;
+function pintarUnderworldLectura() {
+    const bloque = document.getElementById("bloqueUnderworldLectura");
+    if (!bloque) return;
+    const html = lectura ? htmlUnderworldLectura(personaje) : "";
+    bloque.hidden = !html;
+    if (html !== htmlUwLecturaPintado) {
+        htmlUwLecturaPintado = html;
+        bloque.innerHTML = html;
+    }
 }
 
 /* Vida, PA, nivel, estados... de un personaje para el grupo y el máster (avisarEstadoGrupo) */
@@ -507,6 +522,8 @@ function estadoParaGrupo(pj) {
         uw: pj.tieneUnderworldActivo(),
         // Las mismas sin las habilidades del Underworld (panel de protagonistas del máster, para comparar)
         statsSinUw: pj.protagonista && !pj.esNpc ? estadisticasSinUnderworld(pj) : null,
+        // Y, si las tiene rellenadas sin habilitar, como serían habilitándolas
+        statsConUw: pj.protagonista && !pj.esNpc ? estadisticasConUnderworld(pj) : null,
         // Notoriedad: la franja de color (la ven el grupo y el máster); alerta del sistema: solo el máster
         notoriedad: pj.notoriedad,
         alerta: pj.alertaSistema,
@@ -1442,10 +1459,14 @@ function comprobarTurnoGrupo() {
     actualizarBrilloTurno();
 }
 
-/* Play en zona no segura: avisa a toda la sala (sin pop-up) para que empiecen a la vez los de la misma iniciativa */
+/* Play en zona no segura: avisa a toda la sala (sin pop-up) para que empiecen a la vez los de la misma iniciativa.
+   Lleva las instancias que han empezado con esta hora en esta pestaña (instancias): así los demás saben de quién es
+   el turno sin que se escriba en el grupo ni en los estados. Un oculto no provoca el turno de nadie: su turno sale
+   en un turnoTambien (avisarTurno de interfazOnline.js) */
 function enviarTurnoSala(hora) {
-    if (!getEstadoOnline().sala || estaOcultoEnSala(personaje.nombre)) return; // oculto: no provoca el turno de nadie
-    emitirPrivado("turnoSala", { para: PARA_TODOS, turno: hora, iniciativa: personaje.iniciativa, nombre: personaje.nombre })
+    if (!getEstadoOnline().sala || estaOcultoEnSala(personaje.nombre)) return;
+    emitirPrivado("turnoSala", { para: PARA_TODOS, turno: hora, iniciativa: personaje.iniciativa, nombre: personaje.nombre,
+        instancias: tomarTurnosPorAnunciar(hora) })
         .catch(error => console.warn("No se pudo avisar del turno a la sala:", error));
 }
 
@@ -1456,6 +1477,7 @@ function alTurnoSala(evento) {
     const hora = Math.trunc(Number(turno) || 0);
     if (!hora) return;
     const quien = String(nombre ?? "").slice(0, 60) || "otro personaje";
+    apuntarTurnosDeEvento(evento); // de quién es el turno (grupo, cabecera del máster, NPC y jefes)
     // Aunque no sea de tu grupo, su turno apaga los anteriores (el tuyo y los de tus compañeros)
     ultimoTurnoVisto = Math.max(ultimoTurnoVisto, hora);
     verTurnoSala(hora);
@@ -4903,8 +4925,8 @@ function inicializarTurno() {
             const hora = Math.max(Date.now(), ultimoTurnoVisto + 1, (MODO_MASTER ? getUltimoTurnoMaster() : 0) + 1);
             marcarTurno(hora);
             if (MODO_MASTER && !estaOcultoEnSala(personaje.nombre)) alIniciarTurnoMaster(hora, personaje.iniciativa, personaje.nombre);
-            enviarTurnoSala(hora);
             empezarTurnoOtroLocal(hora, personaje.iniciativa); // tu mascota (o tú) con la misma iniciativa
+            enviarTurnoSala(hora); // después: lleva también los que han empezado a la vez en esta pestaña
         }
         actualizarTodo();
         mostrarPopupInfo(boton.titulo, resumen.map(escaparHtml));
@@ -9879,7 +9901,8 @@ document.addEventListener("DOMContentLoaded", () => {
             abrirCatalogo: (...args) => abrirCatalogoEn(...args),
             // Turno de sus personajes (el del máster y los que empiezan a la vez)
             turnoDe,
-            fijarTurno: (id, turno) => turnos.set(id, turno),
+            // Uno suyo empieza a la vez: se apunta y se anuncia a la sala (avisarTurno)
+            fijarTurno: (id, turno) => { turnos.set(id, turno); avisarTurno(turno, id); },
             // Sus personajes en grupos: estado de uno que no está en la ficha
             publicarEstadoDe,
             // Ficha de un jugador en modo lectura

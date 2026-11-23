@@ -4,7 +4,7 @@
  *   guardado); el + abre #modalPersonajesMaster para volver a añadir uno guardado o crear uno nuevo.
  * - Perfil (#modalPerfilMaster): crear un personaje o editar el de la ficha, con los mismos límites que la ficha.
  * interfaz.js llama a inicializarMaster con lo que necesita de la ficha (contexto). */
-import PJ, { HABILIDADES_LISTA } from "./PJ.js";
+import PJ, { HABILIDADES_LISTA, HABILIDADES_UNDERWORLD } from "./PJ.js";
 import * as master from "./personajesMaster.js";
 import {
     htmlFilaHud, rellenarFilaHud, comprobarPlegadoHud, motivoNombreNoDisponible, motivoNombreSala, getEstadoOnline,
@@ -13,7 +13,8 @@ import {
     salirPorMuerte, getTodosPersonajesSala
 } from "./interfazOnline.js";
 import { emitirPrivado, registrarManejador } from "./eventos.js";
-import { PROFESIONES, VALORES_COMBATE, estadisticasProtagonista, estadisticasSinUnderworld } from "./resumenFicha.js";
+import { PROFESIONES, VALORES_COMBATE, estadisticasProtagonista, estadisticasSinUnderworld, estadisticasConUnderworld,
+    tieneUnderworldSinHabilitar } from "./resumenFicha.js";
 import { ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ranurasUsadas, ranurasLibres, motivoInactiva, puedeTenerOniricas } from "./artes.js";
 import { iconoSao } from "./iconos.js";
 import { escaparHtml } from "./html.js";
@@ -184,9 +185,8 @@ function listaSala(registro) {
             : { id, nombre: indice[id]?.resumen?.nombre ?? "", npc: Boolean(indice[id]?.resumen?.npc), trueque: Boolean(indice[id]?.resumen?.trueque),
                 jefe: indice[id]?.resumen?.jefe ?? null, cabecera: indice[id]?.resumen?.cabecera ?? null,
                 pesadilla: Boolean(indice[id]?.resumen?.pesadilla) })
-        // Jefe y NPC: con la hora de su turno (t), para que parpadeen en la cabecera de los jugadores
-        .map(p => (p.jefe ? { ...p, jefe: { ...p.jefe, t: ctx.turnoDe(p.id) || 0 } } : p))
-        .map(p => (p.cabecera ? { ...p, cabecera: { ...p.cabecera, t: ctx.turnoDe(p.id) || 0 } } : p))
+        // Sin la hora de su turno (t): los jugadores la saben por el evento turnoSala / turnoTambien, así un Play no
+        // escribe en el documento de sala
         .filter(p => {
             if (p.npc) return true;
             const motivo = motivoNombreSala(p.nombre, registro);
@@ -877,7 +877,7 @@ function protagonistas() {
                 if (!estado?.stats) continue;
                 lista.push({ id, nombre: estado.nombre || registro?.nombre || "Sin nombre", origen: "Sala",
                     conectado: sala.conectados.has(`${jugador}|${id}`), stats: estado.stats,
-                    uw: estado.uw === true, statsSinUw: estado.statsSinUw ?? null });
+                    uw: estado.uw === true, statsSinUw: estado.statsSinUw ?? null, statsConUw: estado.statsConUw ?? null });
             }
         }
     }
@@ -898,7 +898,7 @@ function protagonistas() {
         }
         if (!pj.protagonista || pj.esNpc) continue;
         lista.push({ id, nombre: pj.nombre || "Sin nombre", origen: "Máster", conectado: true, stats: estadisticasProtagonista(pj),
-            uw: pj.tieneUnderworldActivo(), statsSinUw: estadisticasSinUnderworld(pj) });
+            uw: pj.tieneUnderworldActivo(), statsSinUw: estadisticasSinUnderworld(pj), statsConUw: estadisticasConUnderworld(pj) });
     }
     return lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
 }
@@ -914,23 +914,35 @@ function pintarProtagonistas(refrescar = true) {
     if (refrescar) cacheProtagonistas = protagonistas();
     // La que se edita: con los valores del borrador (si es la de la ficha, no se repite como protagonista)
     const lista = cacheProtagonistas.filter(p => !borrador || p.id !== borrador.idPersonaje);
-    // Con el Underworld habilitado (algún protagonista o el borrador): botón para verlas con y sin sus habilidades
+    // Con habilidades del Underworld (habilitadas, o rellenadas sin habilitar) en algún protagonista o el borrador:
+    // fichas para verlas con y sin ellas. "Con Underworld" muestra a quien las tiene sin habilitar como si las habilitara
     const borradorUw = Boolean(borrador?.tieneUnderworldActivo?.());
-    const hayUw = borradorUw || lista.some(p => p.uw);
+    const borradorConUw = !borradorUw && tieneUnderworldSinHabilitar(borrador);
+    const hayUw = borradorUw || borradorConUw || lista.some(p => p.uw || p.statsConUw);
     const sinUw = hayUw && verSinUw;
-    const actual = !borrador ? null : sinUw && borradorUw ? estadisticasSinUnderworld(borrador) : estadisticasProtagonista(borrador);
-    // Valores que se muestran de cada protagonista (un cliente antiguo con uw puede no publicar statsSinUw)
-    const mostrados = (p) => sinUw && p.uw && p.statsSinUw ? p.statsSinUw : p.stats;
+    const actual = !borrador ? null
+        : sinUw ? (borradorUw ? estadisticasSinUnderworld(borrador) : estadisticasProtagonista(borrador))
+        : (borradorConUw ? estadisticasConUnderworld(borrador) : estadisticasProtagonista(borrador));
+    // Valores que se muestran de cada protagonista (un cliente antiguo puede no publicar statsSinUw ni statsConUw)
+    const mostrados = (p) => (sinUw ? (p.uw && p.statsSinUw ? p.statsSinUw : p.stats) : (!p.uw && p.statsConUw ? p.statsConUw : p.stats));
+    // Marca bajo el nombre: UW (habilitadas), "UW sin habilitar" (calculadas como si las habilitara) o "sin UW"
+    const marcaUw = (uw, conUw, sinUwDisponible = true) => (uw ? (sinUw && sinUwDisponible ? "sin UW" : "UW")
+        : conUw && !sinUw ? "UW sin habilitar" : "");
     if (!lista.length) {
         panel.innerHTML = `<h3 class="panel-protagonistas-titulo">Protagonistas</h3>
             <p class="lista-vacia">No hay protagonistas. Salen los personajes marcados como protagonista de los jugadores de tu sala y los tuyos de la sesión.</p>`;
         return;
     }
     const nombreActual = borrador?.nombre || (borrador?.esNpc ? "Este NPC" : "Este personaje");
-    const notaUw = (p) => !p.uw ? "" : !sinUw ? ", con las habilidades del Underworld"
-        : p.statsSinUw ? ", sin las habilidades del Underworld" : ", con las habilidades del Underworld: su ficha no publica los valores sin ellas";
-    const cabecera = lista.map(p => `<th scope="col" class="${p.conectado ? "" : "desconectado"}${p.uw ? " con-uw" : ""}"
-        title="${escaparHtml(`${p.nombre} (${p.origen}${p.conectado ? "" : ", desconectado: últimos valores publicados"}${notaUw(p)})`)}">${escaparHtml(p.nombre)}${p.uw ? `<small class="marca-uw">${sinUw && p.statsSinUw ? "sin UW" : "UW"}</small>` : ""}</th>`).join("");
+    const notaUw = (p) => (p.uw ? (!sinUw ? ", con las habilidades del Underworld"
+        : p.statsSinUw ? ", sin las habilidades del Underworld" : ", con las habilidades del Underworld: su ficha no publica los valores sin ellas")
+        : p.statsConUw && !sinUw ? ", con las habilidades del Underworld que tiene rellenadas sin habilitar (como si las habilitara)" : "");
+    const cabecera = lista.map(p => {
+        const marca = marcaUw(p.uw, Boolean(p.statsConUw), Boolean(p.statsSinUw));
+        return `<th scope="col" class="${p.conectado ? "" : "desconectado"}${marca ? " con-uw" : ""}"
+        title="${escaparHtml(`${p.nombre} (${p.origen}${p.conectado ? "" : ", desconectado: últimos valores publicados"}${notaUw(p)})`)}">${escaparHtml(p.nombre)}${marca ? `<small class="marca-uw">${marca}</small>` : ""}</th>`;
+    }).join("");
+    const marcaActual = marcaUw(borradorUw, borradorConUw);
     const filas = FILAS_PROTAGONISTAS.map(({ clave, etiqueta, sinMedia }) => {
         const valores = lista.map(p => mostrados(p)[clave]);
         const numeros = valores.filter(v => typeof v === "number");
@@ -948,11 +960,47 @@ function pintarProtagonistas(refrescar = true) {
         ${botonUw}
         <div class="tabla-protagonistas-marco">
             <table class="tabla-protagonistas">
-                <thead><tr><th scope="col"></th>${cabecera}<th scope="col" class="media">Media</th><th scope="col" class="actual${borradorUw ? " con-uw" : ""}" title="${escaparHtml(nombreActual)} (la ficha que estás editando)">${escaparHtml(nombreActual)}${borradorUw ? `<small class="marca-uw">${sinUw ? "sin UW" : "UW"}</small>` : ""}</th></tr></thead>
+                <thead><tr><th scope="col"></th>${cabecera}<th scope="col" class="media">Media</th><th scope="col" class="actual${marcaActual ? " con-uw" : ""}" title="${escaparHtml(nombreActual)} (la ficha que estás editando)">${escaparHtml(nombreActual)}${marcaActual ? `<small class="marca-uw">${marcaActual}</small>` : ""}</th></tr></thead>
                 <tbody>${filas}</tbody>
             </table>
         </div>
-        <p class="panel-protagonistas-nota">El valor más alto de cada fila entre los protagonistas, en dorado; la última columna es la ficha que estás editando. Los de la sala son lo último que publicaron sus jugadores.${hayUw ? " UW: con las habilidades del Underworld habilitadas; \"Sin Underworld\" muestra sus valores sin ellas." : ""}</p>`;
+        <p class="panel-protagonistas-nota">El valor más alto de cada fila entre los protagonistas, en dorado; la última columna es la ficha que estás editando. Los de la sala son lo último que publicaron sus jugadores.${hayUw ? " UW: con las habilidades del Underworld habilitadas; \"UW sin habilitar\": las tiene rellenadas sin habilitar y se muestran como si las habilitara; \"Sin Underworld\" muestra a todos sin ellas." : ""}</p>`;
+}
+
+/**
+ * Ficha de un jugador en modo lectura (#bloqueUnderworldLectura, lo pinta pintarUnderworldLectura en interfaz.js): sus
+ * habilidades del Underworld (habilitadas o no) y sus estadísticas de protagonista ahora frente a con ellas (si las
+ * tiene sin habilitar) o sin ellas (si las tiene habilitadas). "" si no es del Underworld o no tiene ninguna rellenada.
+ */
+export function htmlUnderworldLectura(pj) {
+    if (!pj || pj.esNpc || !pj.esUnderworld) return "";
+    const valores = Object.entries(HABILIDADES_UNDERWORLD).map(([hab, { etiqueta, max }]) =>
+        ({ etiqueta, max, valor: Number(pj.habilidadesUnderworld?.[hab]) || 0 }));
+    if (!valores.some(v => v.valor > 0)) return "";
+    const habilitadas = pj.tieneUnderworldActivo();
+    const ahora = estadisticasProtagonista(pj);
+    const otra = habilitadas ? estadisticasSinUnderworld(pj) : estadisticasConUnderworld(pj);
+    const etiquetaOtra = habilitadas ? "Sin habilitar" : "Habilitadas";
+    const filas = FILAS_PROTAGONISTAS.map(({ clave, etiqueta }) => {
+        const a = ahora?.[clave];
+        const b = otra?.[clave];
+        if (typeof a !== "number" && typeof b !== "number") return "";
+        const cambia = a !== b;
+        return `<tr><th scope="row">${etiqueta}</th><td>${cifra(a)}</td><td class="${cambia ? "cambia" : ""}">${cifra(b)}</td></tr>`;
+    }).join("");
+    return `<h3>Habilidades del Underworld · ${habilitadas ? "habilitadas" : "sin habilitar"}</h3>
+        <ul class="habilidades-uw-lectura">
+            ${valores.map(v => `<li><span>${escaparHtml(v.etiqueta)}</span><strong>${v.valor}</strong><small>/ ${v.max}</small></li>`).join("")}
+        </ul>
+        <div class="tabla-protagonistas-marco">
+            <table class="tabla-protagonistas tabla-uw-lectura">
+                <thead><tr><th scope="col"></th><th scope="col">Ahora</th><th scope="col" class="actual">${etiquetaOtra}</th></tr></thead>
+                <tbody>${filas}</tbody>
+            </table>
+        </div>
+        <p class="nota-uw-lectura">${habilitadas
+            ? "Las tiene habilitadas: la última columna son sus valores sin ellas."
+            : "No las tiene habilitadas: la última columna son sus valores si las habilitara."} En dorado, lo que cambia.</p>`;
 }
 
 /* Fichas de la profesión en el perfil (crearFichas en inicializarPerfilMaster): se sincronizan en pintarPerfil */

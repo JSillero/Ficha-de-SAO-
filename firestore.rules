@@ -199,7 +199,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.jugador == request.auth.uid
         && d.keys().hasOnly(['jugador', 'master', 'nombre', 'vida', 'pa', 'nivel', 'iniciativa', 'estados', 'turno', 'stats', 'uw', 'notoriedad', 'alerta',
-          'mascotas', 'mascota', 'pendientes', 'statsSinUw'])
+          'mascotas', 'mascota', 'pendientes', 'statsSinUw', 'statsConUw'])
         // Cristales de mascota del personaje (lista corta) o, en una mascota, sus niveles por revisar; el máster valida al leer
         && (d.get('mascotas', []) is list && d.get('mascotas', []).size() <= 20)
         && d.get('mascota', false) is bool
@@ -218,6 +218,10 @@ service cloud.firestore {
         // Las mismas sin las habilidades del Underworld (panel de protagonistas del máster)
         && (d.get('statsSinUw', null) == null
           || (d.statsSinUw is map && d.statsSinUw.keys().hasOnly(['vidaMax', 'nivel', 'defensa', 'defensaEscudo', 'armadura', 'acierto', 'tiradaMedia',
+            'iniciativa', 'danno', 'tiradaSigilo', 'tiradaCarisma', 'vMovimiento', 'dFisico', 'dDistancia', 'dMagico', 'aguante', 'perspicacia', 'percepcionPasiva'])))
+        // Con las habilidades del Underworld rellenadas pero sin habilitar: como serían habilitándolas
+        && (d.get('statsConUw', null) == null
+          || (d.statsConUw is map && d.statsConUw.keys().hasOnly(['vidaMax', 'nivel', 'defensa', 'defensaEscudo', 'armadura', 'acierto', 'tiradaMedia',
             'iniciativa', 'danno', 'tiradaSigilo', 'tiradaCarisma', 'vMovimiento', 'dFisico', 'dDistancia', 'dMagico', 'aguante', 'perspicacia', 'percepcionPasiva'])));
     }
 
@@ -247,7 +251,7 @@ service cloud.firestore {
       allow delete: if conSesion() && resource.data.master == request.auth.uid;
 
       // Pop-ups compartidos (eventos.js). Cualquiera de la sala borra los de más de 24 h
-      // (la ficha lo hace sola al entrar); el máster puede borrar cualquiera
+      // (la ficha del máster lo hace al entrar); el máster puede borrar cualquiera
       match /eventos/{evento} {
         allow read: if esMiembro(codigo);
         allow create: if esMiembro(codigo)
@@ -306,6 +310,46 @@ service cloud.firestore {
           && (!('categoria' in request.resource.data) || request.resource.data.categoria == null
             || (request.resource.data.categoria is string && request.resource.data.categoria.size() < 60));
       }
+      // Catálogo de artes en páginas: { artes: { <id>: { autor, nombreAutor, nombre, arte, categoria, actualizado } },
+      // migrado? }. Un jugador solo cambia una clave por escritura: una nueva suya (autor = él), una suya (sin cambiar
+      // el autor) o quitar una suya. El máster cambia lo que quiera (también migrar las antiguas y la marca migrado).
+      function entradaArteValida(e) {
+        return e is map
+          && e.autor is string
+          && e.nombreAutor is string && e.nombreAutor.size() <= 80
+          && e.arte is string && e.arte.size() < 50000
+          && (e.get('categoria', null) == null || (e.categoria is string && e.categoria.size() < 60));
+      }
+      function cambioArteCatalogo() {
+        let antes = resource == null ? {} : resource.data.get('artes', {});
+        let despues = request.resource.data.get('artes', {});
+        let claves = despues.diff(antes).affectedKeys();
+        let clave = claves.toList()[0];
+        let previa = antes.get(clave, null);
+        return claves.size() == 1
+          && (clave in despues
+            ? entradaArteValida(despues[clave])
+              && (previa == null
+                ? despues[clave].autor == request.auth.uid
+                : previa.autor == request.auth.uid && despues[clave].autor == previa.autor)
+            : previa != null && previa.autor == request.auth.uid);
+      }
+      match /catalogoArtes/{pagina} {
+        allow read: if esMiembro(codigo);
+        allow create: if esMiembro(codigo)
+          && request.resource.data.artes is map
+          && (esMaster(codigo)
+            ? request.resource.data.keys().hasOnly(['artes', 'migrado'])
+            : request.resource.data.keys().hasOnly(['artes']) && cambioArteCatalogo());
+        allow update: if esMiembro(codigo)
+          && request.resource.data.artes is map
+          && request.resource.data.keys().hasOnly(['artes', 'migrado'])
+          && (esMaster(codigo)
+            || (request.resource.data.get('migrado', false) == resource.data.get('migrado', false) && cambioArteCatalogo()));
+        allow delete: if esMaster(codigo);
+      }
+
+      // Colección antigua (un documento por arte): solo para leerla y migrarla al catálogo en páginas
       match /artes/{arte} {
         allow read: if esMiembro(codigo);
         allow create: if esMiembro(codigo)
