@@ -909,6 +909,46 @@ function protagonistas() {
     return lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
 }
 
+/**
+ * Personajes que se pueden exportar para el generador (Opciones → Máster → Exportar grupo…, interfazPaqueteMaster.js):
+ * - sala: protagonistas de los jugadores de tu sala (los que publican stats, como en el panel de protagonistas):
+ *   [{ jugador, id, nombre, conectado }]; su ficha completa se pide al exportar (pedirFichaJugador)
+ * - master: tus personajes que no son NPC ni mascotas: [{ id, nombre, nivel, protagonista, enSesion, json }]
+ * motivoSala: por qué no hay protagonistas de la sala (sin sala o sin ser su máster), o null
+ */
+export function candidatosExportarGrupo() {
+    const sala = getSalaMaster();
+    const deSala = [];
+    if (sala) {
+        for (const [jugador, personajes] of Object.entries(sala.registro)) {
+            if (jugador === sala.uid) continue;
+            for (const [id, registro] of Object.entries(personajes ?? {})) {
+                const estado = sala.estados[id];
+                if (registro?.npc || !estado?.stats) continue;
+                deSala.push({ jugador, id, nombre: estado.nombre || registro?.nombre || "Sin nombre", conectado: sala.conectados.has(`${jugador}|${id}`) });
+            }
+        }
+    }
+    const enFicha = ctx.personaje();
+    const delMaster = master.todos().map(({ id }) => {
+        const json = id === enFicha.idPersonaje && !enFicha.esMascota ? enFicha.toJSONString() : master.datosPersonaje(id)?.json;
+        if (!json) return null;
+        try {
+            const datos = JSON.parse(json);
+            if (datos.esNpc || datos.esMascota) return null;
+            return { id, nombre: datos.nombre || "Sin nombre", nivel: datos.nivel, protagonista: datos.protagonista === true, enSesion: master.enSesion(id), json };
+        } catch {
+            return null;
+        }
+    }).filter(Boolean);
+    const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
+    return {
+        sala: deSala.sort(porNombre),
+        master: delMaster.sort((a, b) => (b.protagonista - a.protagonista) || porNombre(a, b)),
+        motivoSala: sala ? null : "Entra en tu sala como máster para exportar los protagonistas de los jugadores."
+    };
+}
+
 const cifra = (n) => n === null || n === undefined ? "—" : formatearNumero(Math.round(n * 10) / 10);
 
 /* Lista de protagonistas calculada la última vez (al editar el borrador solo cambia su columna) */

@@ -58,7 +58,7 @@ import { escaparHtml } from "./html.js";
 import { getInstancia } from "./instancia.js";
 import { inicializarVentanas, abrirCapa, cerrarCapa } from "./ventanas.js";
 import {
-    inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
+    inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, pedirFichaJugador, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
     abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
     guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
     esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote
@@ -72,11 +72,11 @@ import { inicializarMaster, restaurarMaster, guardarActivo as guardarActivoMaste
     proveedorSala as proveedorSalaMaster, alCambiarSala as alCambiarSalaMaster, estaEnTurno as estaEnTurnoMaster,
     alIniciarTurno as alIniciarTurnoMaster, getUltimoTurno as getUltimoTurnoMaster, htmlUnderworldLectura,
     leerPersonaje as leerPersonajeMaster, conPersonaje as conPersonajeMaster, tamanoPaginaCompendio,
-    retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando } from "./interfazMaster.js";
+    retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando, candidatosExportarGrupo } from "./interfazMaster.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
 import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos } from "./interfazCompendioObjetos.js";
-import { inicializarPaqueteMaster, abrirExportarMaster, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
+import { inicializarPaqueteMaster, abrirExportarMaster, abrirExportarGrupo, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
 import { inicializarTrueque, comprobarTruequeColgado } from "./interfazTrueque.js";
 import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPendientes, abrirHistorialCreaciones,
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
@@ -7471,7 +7471,9 @@ function inicializarOpciones() {
             // Importar y exportar compendios, historial, artes de la sala y personajes (interfazPaqueteMaster.js)
             ...(MODO_MASTER ? [{ clave: "paqueteMaster", etiqueta: "Máster", icono: "compendio", submenu: () => [
                 { clave: "exportarMaster", etiqueta: "Exportar…", icono: "guardar" },
-                { clave: "importarMaster", etiqueta: "Importar…", icono: "cargar" }
+                { clave: "importarMaster", etiqueta: "Importar…", icono: "cargar" },
+                // Protagonistas y personajes elegidos para el generador de contenido (exportarGrupo.js)
+                { clave: "exportarGrupo", etiqueta: "Exportar grupo…", icono: "grupo" }
             ] }] : []),
             { clave: "historial", etiqueta: "Historial de avisos", icono: "historial" },
             estaSilenciado()
@@ -7524,9 +7526,10 @@ function inicializarOpciones() {
                     break;
                 }
                 case "exportarMaster":
+                case "exportarGrupo":
                     reproducir("click");
                     menu.cerrar({ sonido: false });
-                    abrirExportarMaster();
+                    (clave === "exportarMaster" ? abrirExportarMaster : abrirExportarGrupo)();
                     break;
                 case "importarMaster":
                     // El selector de fichero tiene que abrirse dentro del clic
@@ -10145,6 +10148,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 : !soyMasterDeSala() ? "Solo el máster de la sala puede cambiar su catálogo de artes." : null),
             aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
             crearVentanaHija,
+            candidatosGrupo: candidatosExportarGrupo,
+            pedirFichaJugador,
             abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
             abrirEditorArte: (...args) => abrirEditorArte(...args),
             abrirPerfilImportando,

@@ -23,3 +23,9 @@ Thumbs.db
 CLAUDE.md
 tests/demoIconosAtaque.html
 tests/demoSacro.html
+
+# Salida del conversor de fichas antiguas (.claude/skills/convertir-fichas-sao)
+conversor-salida/
+
+# Fichas de protagonistas para equilibrar (skills de SAO)
+contexto-sao/

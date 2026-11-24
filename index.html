@@ -2077,6 +2077,27 @@
         </div>
     </div>
 
+    <!-- Exportar grupo para el generador de contenido (interfazPaqueteMaster.js, exportarGrupo.js; opciones → Máster):
+         protagonistas de la sala y personajes del máster (grupo o extra) en un fichero grupoSAO. Funciona en modo lectura -->
+    <div class="modal fade modal-sao ventana-master" id="modalExportarGrupo" tabindex="-1" aria-labelledby="modalExportarGrupoLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalExportarGrupoLabel">Exportar grupo</h5>
+                </div>
+                <div class="modal-body">
+                    <p class="pista-form">Para el generador de contenido: guarda el fichero en contexto-sao/protagonistas/ del repo de la ficha. «Grupo» cuenta como protagonista; «Extra» se exporta aparte para compararlo.</p>
+                    <p class="aviso-zona" id="estadoExportarGrupo" role="status" hidden></p>
+                    <div id="listaExportarGrupo" class="lista-apartados-paquete"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnExportarGrupo" title="Exportar" aria-label="Exportar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Importar del máster con vista previa (interfazPaqueteMaster.js): una fila por entrada, agrupadas por apartado, con
          Sustituir / Nuevo / Descartar y editar antes de importar. Lo usan también los botones de importar de los compendios
          y del historial (solo su apartado) -->

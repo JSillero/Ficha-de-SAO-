@@ -2,7 +2,10 @@
  * paqueteMaster.js. Se abre desde el menú de opciones (Máster → Exportar / Importar) y los botones de importar de los
  * compendios y del historial abren la misma vista previa con solo su apartado (importarConVistaPrevia).
  *
+ * Además, Exportar grupo… (#modalExportarGrupo): protagonistas y personajes del máster para el generador de contenido.
+ *
  * ctx (desde interfaz.js): artesSala(), puedeArtes() → motivo|null (estar en tu sala), aviso, crearVentanaHija,
+ *   candidatosGrupo() (candidatosExportarGrupo de interfazMaster.js), pedirFichaJugador(jugador, id),
  *   abrirEditorObjeto(origen, indice, opciones), abrirEditorArte(arte, origen, opciones), abrirPerfilImportando(json,
  *   { alTerminar, alCerrar }), guardarArtes(lista) → ids|null, trasImportar: { npc, objetos, recetas, personajes(ids) } */
 import { escaparHtml } from "./html.js";
@@ -12,6 +15,7 @@ import { cargarObjeto } from "./objetos.js";
 import { cargarArte } from "./artes.js";
 import { cargarReceta } from "./historialCreaciones.js";
 import { APARTADOS, contarApartados, crearPaquete, leerFichero, filasImportacion, crearFila, aplicarImportacion } from "./paqueteMaster.js";
+import { crearFicheroGrupo, nombreFicheroGrupo } from "./exportarGrupo.js";
 
 let ctx = null;
 let hija = null; // crearVentanaHija de #modalImportarMaster
@@ -45,6 +49,104 @@ function exportar() {
     setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
     reproducir("click");
     modal("modalExportarMaster").hide();
+}
+
+/* Exportar el grupo para el generador (exportarGrupo.js) _______________________________
+ * Protagonistas de la sala (su ficha completa se pide al exportar, como el modo lectura) y personajes del máster
+ * elegidos a mano, cada uno como parte del grupo o como extra. */
+
+let candidatos = { sala: [], master: [], motivoSala: null };
+let exportandoGrupo = false;
+
+function filaCandidato(c, origen) {
+    const clave = `${origen}|${c.id}`;
+    const detalle = origen === "sala"
+        ? [c.conectado ? "Conectado" : "Desconectado: se usa su última copia en la sala"]
+        : [c.nivel ? `LV ${c.nivel}` : "", c.protagonista ? "Protagonista" : "", c.enSesion ? "En la sesión" : ""];
+    // Los del máster eligen si van en el grupo (protagonista) o como extra; los de la sala siempre son del grupo
+    const rol = origen === "master" ? `<span class="fichas-modo-estado" role="radiogroup" aria-label="Papel">
+            ${["protagonista", "extra"].map(r => `<label class="casilla-tipo" title="${r === "protagonista" ? "Cuenta como parte del grupo" : "Se exporta aparte, para compararlo con el grupo"}">
+                <input type="radio" name="rol-${escaparHtml(c.id)}" value="${r}" ${(c.protagonista ? "protagonista" : "extra") === r ? "checked" : ""}> ${r === "protagonista" ? "Grupo" : "Extra"}</label>`).join("")}
+        </span>` : "";
+    return `<div class="fila-objeto fila-exportar-grupo" data-candidato="${escaparHtml(clave)}">
+        <span class="objeto-icono">${iconoSao(origen === "sala" ? "online" : "personaje")}</span>
+        <div class="objeto-info">
+            <div class="objeto-cabecera"><span class="objeto-nombre">${escaparHtml(c.nombre)}</span></div>
+            <div class="objeto-detalle">${escaparHtml(detalle.filter(Boolean).join(" · "))}</div>
+        </div>
+        <div class="objeto-acciones">
+            ${rol}
+            <label title="Exportar"><input type="checkbox" data-elegido ${origen === "sala" || c.protagonista ? "checked" : ""} aria-label="Exportar ${escaparHtml(c.nombre)}"></label>
+        </div>
+    </div>`;
+}
+
+export function abrirExportarGrupo() {
+    candidatos = ctx.candidatosGrupo();
+    const seccion = (titulo, icono, lista, origen, vacio) => `<details class="ranura-desplegable" open>
+        <summary><span class="ranura-icono">${iconoSao(icono)}</span><span class="ranura-etiqueta">${escaparHtml(titulo)} (${lista.length})</span></summary>
+        <div class="ranura-cuerpo">
+            ${lista.length ? `<div class="lista-objetos">${lista.map(c => filaCandidato(c, origen)).join("")}</div>` : `<p class="lista-vacia">${escaparHtml(vacio)}</p>`}
+        </div>
+    </details>`;
+    el("listaExportarGrupo").innerHTML =
+        seccion("Protagonistas de la sala", "online", candidatos.sala, "sala", candidatos.motivoSala ?? "Ningún jugador de la sala tiene un protagonista.")
+        + seccion("Tus personajes", "personaje", candidatos.master, "master", "No tienes personajes que no sean NPC.");
+    el("estadoExportarGrupo").hidden = true;
+    modal("modalExportarGrupo").show();
+}
+
+async function exportarGrupo() {
+    if (exportandoGrupo) return;
+    const elegidas = [...el("listaExportarGrupo").querySelectorAll("[data-candidato]")]
+        .filter(fila => fila.querySelector("input[data-elegido]")?.checked);
+    if (!elegidas.length) return ctx.aviso("Exportar grupo", ["Elige al menos un personaje."]);
+    const boton = el("btnExportarGrupo");
+    const estado = el("estadoExportarGrupo");
+    exportandoGrupo = true;
+    boton.disabled = true;
+    const entradas = [];
+    const avisos = [];
+    try {
+        for (const fila of elegidas) {
+            const [origen, id] = fila.dataset.candidato.split(/\|(.+)/);
+            if (origen === "master") {
+                const c = candidatos.master.find(p => p.id === id);
+                const rol = fila.querySelector('input[type="radio"]:checked')?.value ?? "extra";
+                if (c) entradas.push({ rol, origen: "master", nombre: c.nombre, json: c.json });
+                continue;
+            }
+            const c = candidatos.sala.find(p => p.id === id);
+            if (!c) continue;
+            estado.hidden = false;
+            estado.textContent = `Pidiendo la ficha de ${c.nombre}…`;
+            const ficha = await ctx.pedirFichaJugador(c.jugador, c.id);
+            if (ficha.error) { avisos.push(`${c.nombre}: ${ficha.error}`); continue; }
+            if (ficha.aviso) avisos.push(`${c.nombre}: ${ficha.aviso}`);
+            entradas.push({ rol: "protagonista", origen: "sala", nombre: c.nombre, json: ficha.json });
+        }
+        const fecha = new Date();
+        const { texto, personajes, saltados } = crearFicheroGrupo(entradas, fecha);
+        saltados.forEach(nombre => avisos.push(`${nombre}: su ficha no es válida y no se ha exportado.`));
+        if (!personajes.length) {
+            ctx.aviso("Exportar grupo", ["No se ha exportado nada.", ...avisos]);
+            return;
+        }
+        const enlace = document.createElement("a");
+        enlace.href = URL.createObjectURL(new Blob([texto], { type: "application/json" }));
+        enlace.download = nombreFicheroGrupo(fecha);
+        enlace.click();
+        setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+        reproducir("click");
+        modal("modalExportarGrupo").hide();
+        const grupo = personajes.filter(p => p.rol === "protagonista").length;
+        ctx.aviso("Exportar grupo", [`${grupo} en el grupo y ${personajes.length - grupo} extra.`,
+            "Guarda el fichero en contexto-sao/protagonistas/ del repo de la ficha.", ...avisos]);
+    } finally {
+        exportandoGrupo = false;
+        boton.disabled = false;
+        estado.hidden = true;
+    }
 }
 
 /* Importar: vista previa ______________________________________________________________ */
@@ -220,6 +322,9 @@ export function inicializarPaqueteMaster(contexto) {
     ctx = contexto;
     hija = ctx.crearVentanaHija(el("modalImportarMaster"));
     el("btnExportarMaster").addEventListener("click", exportar);
+    el("btnExportarGrupo").addEventListener("click", exportarGrupo);
+    // Cerrar la ventana mientras se piden las fichas no corta la exportación: el fichero se descarga igual al terminar
+    el("listaExportarGrupo").classList.add("form-sao"); // interruptores y fichas Grupo / Extra
     el("btnImportarMaster").addEventListener("click", importar);
     el("filePaqueteMaster").addEventListener("change", (e) => {
         const fichero = e.target.files?.[0];
