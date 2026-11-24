@@ -593,31 +593,59 @@ export function efectoInhabilitaEscudo(efecto) {
     return lista.some(datos => datos?.clave === "escudoInhabilitado" && !datos.quitar);
 }
 
-/** ¿Ese golpe le inhabilitaría el escudo? Levantado y la tirada (null = arte, no falla) llega a la Defensa sin escudo */
-export function inhabilitaEscudo(pj, efecto, tirada = null) {
-    return efectoInhabilitaEscudo(efecto) && escudoLevantado(pj) && !esPesadilla(pj)
-        && (tirada === null || Number(tirada) >= defensaSinEscudo(pj));
+/**
+ * ¿El golpe solo inhabilita el escudo? Trae Escudo inhabilitado, el escudo está levantado y la tirada no llega a la
+ * Defensa con escudo pero sí a la Defensa sin él: el escudo lo para (no hace daño) pero recibe el estado.
+ */
+export function soloInhabilitaEscudo(pj, efecto, tirada = null) {
+    return tirada !== null && efectoInhabilitaEscudo(efecto) && escudoLevantado(pj) && !esPesadilla(pj)
+        && Number(tirada) < (Number(pj.defensa) || 0) && Number(tirada) >= defensaSinEscudo(pj);
 }
 
-/** Escudo inhabilitado: baja los escudos y activa el estado */
-export function inhabilitarEscudo(pj, turnos = ESTADOS_INFO.escudoInhabilitado.turnos) {
-    escudosDe(pj).forEach(escudo => { escudo.enUso = false; });
-    activarEstado(pj, "escudoInhabilitado", 1, turnos);
+/* Potencia de Escudo inhabilitado que tiene (0 si no lo tiene) */
+const potenciaEscudoInhabilitado = (pj) => Math.max(0, Number(pj.estados?.escudoInhabilitado?.valor) || 0);
+
+/**
+ * Escudo inhabilitado recibido con el escudo levantado: suma la potencia al estado (resta Defensa a los escudos) y,
+ * si ya no dan Defensa, caen. Devuelve el resumen y lo que la potencia supera a la Defensa que daban (daño extra).
+ */
+export function inhabilitarEscudo(pj, potencia = 1, turnos = ESTADOS_INFO.escudoInhabilitado.turnos) {
+    potencia = Math.max(1, Math.trunc(Number(potencia) || 1));
+    pj.calcularCaracteristicas();
+    const antes = Number(pj.getDefensaEscudos()) || 0;
+    activarEstado(pj, "escudoInhabilitado", potenciaEscudoInhabilitado(pj) + potencia, turnos);
+    const despues = Number(pj.getDefensaEscudos()) || 0;
+    const resumen = [`Escudo inhabilitado ${potencia}: Defensa del escudo +${antes} → +${despues}`];
+    if (despues <= 0) {
+        escudosDe(pj).forEach(escudo => { escudo.enUso = false; });
+        pj.calcularCaracteristicas();
+        resumen.push("El escudo cae");
+    }
+    return { resumen, sobrante: Math.max(0, potencia - antes) };
 }
 
-/** Motivo por el que no puede levantar ni guardar un escudo, o null */
-export function motivoEscudoInhabilitado(pj, equipo) {
-    return ARMAS[equipo?.tipo]?.escudo && estaActivo(pj, "escudoInhabilitado") ? "Tienes el escudo inhabilitado." : null;
+/**
+ * Motivo por el que no puede levantar (accion "levantar") o guardar ("guardar") un escudo, o null. Con Escudo
+ * inhabilitado no se guarda, y solo se levanta si su Defensa supera la potencia del estado.
+ */
+export function motivoEscudoInhabilitado(pj, equipo, accion = "guardar") {
+    if (!ARMAS[equipo?.tipo]?.escudo || !estaActivo(pj, "escudoInhabilitado")) return null;
+    if (accion === "levantar") {
+        return (Number(equipo.defensa) || 0) > potenciaEscudoInhabilitado(pj) ? null : "El escudo inhabilitado ya no da Defensa: no se puede levantar.";
+    }
+    return "Tienes el escudo inhabilitado: no se puede guardar.";
 }
 
 /**
  * Efectos de un golpe que van antes de su daño: la rotura de armadura (su sobrante entra como daño y el golpe
- * ya usa la armadura rota) y el escudo inhabilitado (solo con el escudo levantado y si la tirada llega a la
- * Defensa sin escudo). Devuelve el resumen y el efecto sin ellos, para aplicarEfectoEnObjetivo.
- * @param {{ tirada?: number|null, multiplicador?: number, notaMultiplicador?: string }} opciones
+ * ya usa la armadura rota) y el escudo inhabilitado: con el escudo levantado resta su potencia a la Defensa del
+ * escudo y lo que la supera es daño físico extra; sin escudo levantado, toda la potencia es daño físico extra.
+ * Con soloEscudo (el escudo ha parado el golpe, soloInhabilitaEscudo) solo se aplica el estado, sin rotura ni daño.
+ * Devuelve el resumen, el daño físico extra (lo suma quien recibe al físico del golpe) y el efecto sin ellos.
+ * @param {{ soloEscudo?: boolean, multiplicador?: number, notaMultiplicador?: string }} opciones
  */
-export function aplicarEfectosPrevios(pj, efecto, { tirada = null, ...opcionesDanno } = {}) {
-    if (!efecto || typeof efecto !== "object") return { resumen: [], efecto };
+export function aplicarEfectosPrevios(pj, efecto, { tirada: _tirada = null, soloEscudo = false, ...opcionesDanno } = {}) {
+    if (!efecto || typeof efecto !== "object") return { resumen: [], efecto, dannoExtra: 0 };
     const esPrevio = (datos) => ESTADOS_PREVIOS.includes(datos?.clave) && !datos.quitar;
     const deArma = (Array.isArray(efecto.estados) ? efecto.estados : []).slice(0, MAX_ESTADOS_AL_ACERTAR * 2);
     const deObjeto = (Array.isArray(efecto.estadosObjeto) ? efecto.estadosObjeto : []).slice(0, MAX_ESTADOS_AL_ACERTAR);
@@ -625,7 +653,7 @@ export function aplicarEfectosPrevios(pj, efecto, { tirada = null, ...opcionesDa
         ...deArma.filter(esPrevio).map(cargarEstadoAlAcertar),
         ...deObjeto.filter(esPrevio).map(datos => cargarEstadoObjeto(datos, "arrojadiza"))
     ].filter(Boolean);
-    if (!previos.length) return { resumen: [], efecto };
+    if (!previos.length) return { resumen: [], efecto: soloEscudo ? null : efecto, dannoExtra: 0 };
     const sinPrevios = { ...efecto, estados: deArma.filter(datos => !esPrevio(datos)) };
     // (estadosObjeto solo si venía como lista: los clientes antiguos mandan uno solo en `estado`)
     if (Array.isArray(efecto.estadosObjeto)) sinPrevios.estadosObjeto = deObjeto.filter(datos => !esPrevio(datos));
@@ -634,20 +662,29 @@ export function aplicarEfectosPrevios(pj, efecto, { tirada = null, ...opcionesDa
         && !(Number(sinPrevios.elemental?.cantidad) > 0);
     const resto = vacio ? null : sinPrevios;
     // Pesadilla: los efectos no se aplican solos (el máster los pone a mano)
-    if (esPesadilla(pj)) return { resumen: [], efecto: resto };
+    if (esPesadilla(pj)) return { resumen: [], efecto: soloEscudo ? null : resto, dannoExtra: 0 };
     const resumen = [];
-    const escudoAntes = inhabilitaEscudo(pj, efecto, tirada);
+    let dannoExtra = 0;
     for (const estado of previos) {
-        if (estado.clave === "rotura") resumen.push(...aplicarRotura(pj, estado.valor, estado.turnos, opcionesDanno));
-        else if (escudoAntes) {
-            inhabilitarEscudo(pj, estado.turnos);
-            resumen.push("Escudo inhabilitado: el escudo cae");
-        } else resumen.push(escudoLevantado(pj)
-            ? "Escudo inhabilitado: no supera la Defensa sin escudo"
-            : "Escudo inhabilitado: no tiene el escudo levantado");
+        if (estado.clave === "rotura") {
+            if (!soloEscudo) resumen.push(...aplicarRotura(pj, estado.valor, estado.turnos, opcionesDanno));
+            continue;
+        }
+        const potencia = Math.max(1, Math.trunc(Number(estado.valor) || 1));
+        if (escudoLevantado(pj)) {
+            const { resumen: lineas, sobrante } = inhabilitarEscudo(pj, potencia, estado.turnos);
+            resumen.push(...lineas);
+            if (sobrante > 0 && !soloEscudo) {
+                dannoExtra += sobrante;
+                resumen.push(`Supera la Defensa del escudo: +${sobrante} de daño físico`);
+            }
+        } else if (!soloEscudo) {
+            dannoExtra += potencia;
+            resumen.push(`Escudo inhabilitado ${potencia} sin escudo levantado: +${potencia} de daño físico`);
+        }
     }
     pj.calcularCaracteristicas();
-    return { resumen, efecto: resto };
+    return { resumen, efecto: soloEscudo ? null : resto, dannoExtra };
 }
 
 export function aplicarEfectoEnObjetivo(pj, efecto) {
@@ -967,7 +1004,7 @@ export function recogerArma(pj, indice, gastar = gastarEstricto(pj)) {
 export function motivoNoGuardar(pj, ranura) {
     if (!ranuraTieneEquipo(pj, ranura)) return "No hay nada equipado.";
     const inhabilitado = motivoEscudoInhabilitado(pj, equipoEnRanura(pj, ranura));
-    if (inhabilitado) return `${inhabilitado} No se puede guardar.`;
+    if (inhabilitado) return inhabilitado;
     if (!hayHuecoLibre(pj) && !baulAccesible(pj)) return "El inventario está lleno.";
     if (equipoEnRanura(pj, ranura)?.cinturon?.objetos.some(Boolean)) return "Vacía antes el cinturón: no se puede quitar con objetos.";
     if (ranura.startsWith("accesorio-") && !manoParaUsar(pj) && !esZonaSegura(pj)) return "Necesitas una mano libre para quitarte el accesorio.";
@@ -1040,7 +1077,7 @@ const listaDeOrigen = (pj, origen) => origen === "baul" ? pj.baul : pj.inventari
 function motivoNoQuitar(pj, ranura) {
     const equipo = equipoEnRanura(pj, ranura);
     const inhabilitado = motivoEscudoInhabilitado(pj, equipo);
-    if (inhabilitado) return `${inhabilitado} No se puede quitar.`;
+    if (inhabilitado) return inhabilitado.replace("guardar", "quitar");
     if (equipo?.cinturon?.objetos.some(Boolean)) return `Vacía antes el cinturón de ${nombreEquipo(equipo)}: no se puede quitar con objetos.`;
     return null;
 }

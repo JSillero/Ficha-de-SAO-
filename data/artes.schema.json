@@ -40,6 +40,16 @@
       },
       "oneOf": [
         {
+          "description": "Oficio del personaje (tipoProfesion): basta con uno de los de la lista.",
+          "properties": {
+            "tipo": { "const": "profesion" },
+            "tipos": { "type": "array", "minItems": 1, "items": { "enum": ["herrero", "armero", "cocinero", "alquimista"] } },
+            "alternativo": { "type": "boolean" }
+          },
+          "required": ["tipo", "tipos"],
+          "additionalProperties": false
+        },
+        {
           "properties": {
             "tipo": { "const": "nivel" },
             "valor": { "type": "integer", "minimum": 1 },
@@ -185,6 +195,35 @@
               "probabilidad": { "description": "Probabilidad de aplicarse al acertar (1-100).", "type": "integer", "minimum": 1, "maximum": 100, "default": 100 }
             }
           }
+        },
+        "dado": {
+          "description": "Activas: dado de N caras (2-20) que se tira al usarla. La cara que sale se suma al arte (arteConCara de artes.js). null = sin dado.",
+          "oneOf": [{ "type": "null" }, {
+            "type": "object",
+            "required": ["efectos"],
+            "properties": {
+              "caras": { "description": "Número de caras (= número de efectos).", "type": "integer", "minimum": 2, "maximum": 20 },
+              "efectos": {
+                "type": "array", "minItems": 2, "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nombre": { "type": "string", "maxLength": 60 },
+                    "descripcion": { "description": "Sale en la notificación en lugar de la del arte.", "type": "string" },
+                    "haceDanno": { "description": "false = sin daño físico (puede hacer daño elemental y estados).", "type": "boolean", "default": true },
+                    "danno": { "description": "Daño extra que se suma al del arte.", "type": "integer", "minimum": 0, "default": 0 },
+                    "golpes": { "description": "Golpes; 0 = los del arte.", "type": "integer", "minimum": 0, "default": 0 },
+                    "multBonoCaC": { "description": "Veces que cuenta el bonificador CaC (con arma, incluida la del ataque; sin arma, solo si es más de 1).", "type": "integer", "minimum": 1, "maximum": 5, "default": 1 },
+                    "atraviesaArmadura": { "type": "boolean", "default": false },
+                    "dannoElemental": { "description": "Se suma al del arte.", "$ref": "#/$defs/valoresElementales" },
+                    "estadosAlAcertar": { "description": "Se añaden a los del arte (mismo formato).", "type": "array", "maxItems": 6 },
+                    "retirar": { "description": "Vuelve a tirar el dado (como mucho 10 veces seguidas).", "type": "boolean", "default": false },
+                    "pa": { "description": "PA que se ganan al salir (sin pasar del máximo).", "type": "integer", "minimum": 0, "default": 0 }
+                  }
+                }
+              }
+            }
+          }]
         }
       }
     }

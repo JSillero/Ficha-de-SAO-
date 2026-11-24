@@ -606,6 +606,15 @@ const GLIFOS = {
     duplicar: `
         <rect class="s" x="22" y="18" width="40" height="48" rx="5"/>
         <rect class="p" x="38" y="34" width="40" height="48" rx="5"/>`,
+    // Dado con cinco puntos (artes con dado); dadoCatalogo = libro con un + (añadir al catálogo de la sala)
+    dado: `
+        <rect class="p" x="24" y="24" width="52" height="52" rx="9" transform="rotate(-8 50 50)"/>
+        <g transform="rotate(-8 50 50)"><circle class="f" cx="37" cy="37" r="5"/><circle class="f" cx="63" cy="37" r="5"/>
+        <circle class="f" cx="50" cy="50" r="5"/><circle class="f" cx="37" cy="63" r="5"/><circle class="f" cx="63" cy="63" r="5"/></g>`,
+    alCatalogo: `
+        <path class="p" d="M14 28C24 24 36 24 44 30V80C36 74 24 74 14 78Z"/>
+        <path class="s" d="M74 28C64 24 52 24 48 30V80C52 74 64 74 74 78Z"/>
+        <circle class="p" cx="72" cy="30" r="14"/><path class="tf" style="stroke-width:5" d="M72 22V38M64 30H80"/>`,
     // Libro abierto (compendio de NPC)
     compendio: `
         <path class="p" d="M18 26C28 22 40 22 48 28V80C40 74 28 74 18 78Z"/>

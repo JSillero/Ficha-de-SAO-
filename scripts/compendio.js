@@ -169,3 +169,16 @@ export function leerImportacion(datos) {
 
 /** Añade las plantillas importadas (con id nuevo si ya hay una con el suyo) y reparte las páginas */
 export const importar = (lista) => almacen.importar(lista, nuevoIdPlantilla);
+
+/* Entradas sueltas (importar / exportar del máster, paqueteMaster.js) */
+/** Todas las plantillas reducidas a lo que se guarda: [{ id, json }] */
+export const entradasExportar = () => almacen.entradas().map(almacen.texto);
+/** Id de una plantilla con ese nombre (sin distinguir mayúsculas), o null */
+export function idPorNombre(nombre) {
+    const buscado = String(nombre ?? "").trim().toLocaleLowerCase();
+    return almacen.entradas().find(e => e.nombre.trim().toLocaleLowerCase() === buscado)?.id ?? null;
+}
+/** Añade una plantilla importada (json de un NPC) con id nuevo. Devuelve el id, o null si no vale. */
+export const anadirImportada = (json) => almacen.anadir({ id: nuevoIdPlantilla(), json })?.id ?? null;
+/** Sustituye una plantilla por la importada. Devuelve true si se ha guardado. */
+export const sustituirImportada = (id, json) => Boolean(almacen.sustituir(id, { json }));

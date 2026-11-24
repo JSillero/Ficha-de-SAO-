@@ -224,3 +224,6 @@ export function leerImportacion(datos) {
 
 /** Añade las entradas importadas (con id nuevo si ya hay una con el suyo) y reparte las páginas */
 export const importar = (lista) => almacen.importar(lista, nuevoIdEntrada);
+
+/** Todas las entradas reducidas a lo que se guarda (importar / exportar del máster): [{ id, piso, json }] */
+export const entradasExportar = () => almacen.entradas().map(almacen.texto);

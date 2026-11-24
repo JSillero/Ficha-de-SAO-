@@ -55,7 +55,7 @@ export const ESTADOS_LISTA = [
     'deslumbrado',   // Percepción restada por luz con los PV al máximo
     'anticuracion',  // Humo de Morna (13-sacro.md §8): nada cura mientras dura (noSeCura en estados.js)
     'rotura',             // Rotura de armadura: resta su potencia a la armadura (aplicarRotura en estados.js)
-    'escudoInhabilitado', // No se puede levantar ni guardar el escudo
+    'escudoInhabilitado', // Resta su potencia a la Defensa de los escudos; no se pueden guardar (objetos.js)
     'sonarDespierto'      // Ventaja con Voluntad; las pesadillas le hacen el doble de daño
 ];
 
@@ -312,13 +312,14 @@ export default class PJ {
      * Introduce el nombre del atributo a obtener y se unen automaticamente los modificadores asociados al nombre 
      * @param {string} atributo 
      */
-    /* Suma la defensa de los escudos que están en uso */
+    /* Suma la defensa de los escudos que están en uso, menos la potencia de Escudo inhabilitado (sin bajar de 0) */
     getDefensaEscudos() {
         // En un NPC también cuentan los escudos de sus otras partes (npc.js)
-        return [this.manoIzquierda, this.manoDerecha, ...equiposDePartes(this)].reduce((acc, mano) => {
+        const total = [this.manoIzquierda, this.manoDerecha, ...equiposDePartes(this)].reduce((acc, mano) => {
             const esEscudo = mano?.tipo === "escudo" || mano?.tipo === "gran_escudo";
             return acc + (esEscudo && mano.enUso ? Number(mano.defensa) || 0 : 0);
         }, 0);
+        return Math.max(0, total - Math.max(0, Number(this.estados?.escudoInhabilitado?.valor) || 0));
     }
 
     /* Daño de un elemento que se resta a cada impacto: la resistencia de la armadura
@@ -326,6 +327,32 @@ export default class PJ {
     getResistencia(elemento) {
         const deArmadura = Number(this.equipoArmadura?.resistencias?.[elemento]) || 0;
         return Math.max(0, deArmadura + (Number(this.getModificador("res_" + elemento)) || 0));
+    }
+
+    /* Resistencia en % a un tipo de daño (elemento o "fisico"): suma de los modificadores "resp_<tipo>", entre −100
+       y 100. Se aplica después de la fija (o de la armadura); negativa = vulnerabilidad (más daño). */
+    getResistenciaPct(tipo) {
+        const total = Number(this.getModificador("resp_" + tipo)) || 0;
+        return Math.max(-100, Math.min(100, total));
+    }
+
+    /**
+     * Ventaja y crítico fácil que dan los modificadores a una tirada: "ventaja_<objetivo>" (niveles: +1 ventaja,
+     * −1 desventaja) y "critFacil_<objetivo>" (activo si suma > 0). Objetivos: la habilidad y la característica de la
+     * tirada, "arma_<tipo>" (tipos de ARMAS, "puno", "patada", "arrojadiza") y "ataque" (cualquier ataque).
+     * @returns {{ modos: number[], criticoFacil: boolean, niveles: number }} modos: una entrada por nivel (2 o 0)
+     *   para combinarModos
+     */
+    getModoTirada({ habilidad = null, caracteristica = null, arma = null, ataque = false } = {}) {
+        const objetivos = [habilidad, caracteristica, arma ? `arma_${arma}` : null, ataque ? "ataque" : null].filter(Boolean);
+        let niveles = 0;
+        let critico = 0;
+        objetivos.forEach(objetivo => {
+            niveles += Math.trunc(Number(this.getModificador(`ventaja_${objetivo}`)) || 0);
+            critico += Number(this.getModificador(`critFacil_${objetivo}`)) || 0;
+        });
+        const modos = Array.from({ length: Math.min(10, Math.abs(niveles)) }, () => (niveles > 0 ? 2 : 0));
+        return { modos, criticoFacil: critico > 0, niveles };
     }
 
     /* Debilidad de un NPC a un elemento: multiplicador del daño (0 = ninguna). La de la armadura más los

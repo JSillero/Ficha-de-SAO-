@@ -791,6 +791,19 @@ export async function editarArteSala(entrada, arte, categoria = null) {
     }
 }
 
+/**
+ * Guarda varias artes en el catálogo de la sala de una vez (importar del máster, servicio.guardarArtesSala).
+ * lista: [{ arte, id, categoria, autorOriginal }]. Devuelve los ids, o null si no se pudo (y avisa).
+ */
+export async function guardarArtesSalaLote(lista) {
+    try {
+        return await servicio.guardarArtesSala(lista);
+    } catch (error) {
+        ctx.aviso("No se pudieron guardar las artes", [servicio.mensajeError(error)]);
+        return null;
+    }
+}
+
 export async function quitarArteDeSala(id, nombre) {
     try {
         await servicio.borrarArteSala(id);

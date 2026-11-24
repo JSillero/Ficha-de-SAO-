@@ -165,10 +165,6 @@
                         </div>
                     </div>
 
-                    <!-- Modo lectura del máster: habilidades del Underworld del jugador y sus estadísticas con y sin ellas
-                         (htmlUnderworldLectura en interfazMaster.js, pintarUnderworldLectura en interfaz.js) -->
-                    <div id="bloqueUnderworldLectura" class="bloque bloque-uw-lectura ficha-personaje" hidden></div>
-
                     <div id="controlTurno">
                         <h2>Acciones <span id="contadorAcciones" class="contador-acciones"></span></h2>
                         <div class="silueta-wrapper">
@@ -2060,6 +2056,49 @@
     </div>
 
     <!-- Confirmación genérica (confirmarSao en interfaz.js): sustituye a confirm() -->
+    <!-- Exportar del máster (interfazPaqueteMaster.js, opciones → Máster → Exportar): un fichero con los apartados elegidos -->
+    <div class="modal fade modal-sao" id="modalExportarMaster" tabindex="-1" aria-labelledby="modalExportarMasterLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalExportarMasterLabel">Exportar</h5>
+                </div>
+                <div class="modal-body">
+                    <form id="formExportarMaster" class="form-sao" onsubmit="return false">
+                        <p class="pista-form">Elige qué va en el fichero. Se importa desde Opciones → Máster → Importar.</p>
+                        <div id="apartadosExportarMaster" class="lista-apartados-paquete"></div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnExportarMaster" title="Exportar" aria-label="Exportar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Importar del máster con vista previa (interfazPaqueteMaster.js): una fila por entrada, agrupadas por apartado, con
+         Sustituir / Nuevo / Descartar y editar antes de importar. Lo usan también los botones de importar de los compendios
+         y del historial (solo su apartado) -->
+    <div class="modal fade modal-sao" id="modalImportarMaster" tabindex="-1" aria-labelledby="modalImportarMasterLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalImportarMasterLabel">Importar</h5>
+                </div>
+                <div class="modal-body">
+                    <p id="resumenImportarMaster" class="aviso-zona"></p>
+                    <div id="apartadosImportarMaster" class="lista-apartados-paquete"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnImportarMaster" title="Importar" aria-label="Importar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <input type="file" id="filePaqueteMaster" accept=".json" hidden>
+
     <div class="modal fade modal-sao" id="modalConfirmar" tabindex="-1" aria-labelledby="modalConfirmarLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -2294,6 +2333,28 @@
                                     <summary><span class="ranura-icono" data-icono="veneno"></span><span class="ranura-etiqueta">Efectos al acertar</span><span class="ranura-resumen"></span></summary>
                                     <div class="ranura-cuerpo editor-estados-acertar"></div>
                                 </details>
+                            </div>
+                        </details>
+
+                        <!-- Activa: dado de N caras que se tira al usarla; cada cara cambia lo que hace (pintarCarasDado en
+                             inicializarFormularioArte, arteConCara de artes.js) -->
+                        <details class="ranura-desplegable solo-arte" id="detallesDadoArte" data-tipo-arte="activa">
+                            <summary><span class="ranura-icono" data-icono="dado"></span><span class="ranura-etiqueta">Dado</span><span class="ranura-resumen"></span></summary>
+                            <div class="ranura-cuerpo">
+                                <div class="ranuras-dobles">
+                                    <div class="ranura" title="Al usarla se tira un dado y la cara que sale se suma a lo que hace el arte">
+                                        <span class="ranura-icono" data-icono="dado"></span>
+                                        <label class="ranura-etiqueta" for="arteConDado">Tira un dado</label>
+                                        <input type="checkbox" id="arteConDado">
+                                    </div>
+                                    <div class="ranura" title="Número de caras del dado">
+                                        <span class="ranura-icono" data-icono="lista"></span>
+                                        <label class="ranura-etiqueta" for="arteDadoCaras">Caras</label>
+                                        <input type="number" id="arteDadoCaras" min="2" max="20" value="4">
+                                    </div>
+                                </div>
+                                <p class="pista-form">Lo de cada cara se suma al arte: daño extra, daño elemental y efectos al acertar se añaden; golpes 0 = los del arte.</p>
+                                <div id="listaCarasDado" class="lista-caras-dado"></div>
                             </div>
                         </details>
 

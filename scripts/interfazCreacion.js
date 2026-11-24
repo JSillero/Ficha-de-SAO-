@@ -760,32 +760,16 @@ export function exportarHistorialCreaciones() {
     setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
 }
 
-/** Añade las recetas de un fichero exportado (las repetidas, si se quiere, sustituyen a las tuyas) */
-export async function importarHistorialCreaciones(fichero) {
-    let lista = [];
-    try {
-        lista = historial.leerImportacion(JSON.parse(await fichero.text()));
-    } catch {
-        lista = [];
-    }
-    if (!lista.length) return ctx.aviso("Importar historial", ["El fichero no tiene recetas: elige un historial de creaciones exportado."]);
-    const repetidas = historial.repetidasAlImportar(lista);
-    let sustituir = false;
-    if (repetidas) {
-        sustituir = await ctx.confirmar({
-            titulo: "Importar historial",
-            texto: `${repetidas} de las ${lista.length} recetas del fichero ya están en tu historial. ¿Sustituir las tuyas por las del fichero? Si cancelas, se conservan las tuyas y solo se añaden las nuevas.`
-        });
-    } else if (!await ctx.confirmar({ titulo: "Importar historial", texto: `¿Añadir ${lista.length} recetas al historial?` })) {
-        return;
-    }
-    const { nuevas, sustituidas } = historial.importar(lista, sustituir);
-    ctx.aviso("Importar historial", [`Recetas añadidas: ${nuevas}${sustituidas ? `, sustituidas: ${sustituidas}` : ""}.`]);
-    if (nuevas || sustituidas) {
-        pintarHistorialSiAbierto();
-        if (masterAbierta) pintarMaster();
-        subirHistorial();
-    }
+/** Importar recetas: vista previa del máster (interfazPaqueteMaster.js) con solo el historial */
+export function importarHistorialCreaciones(fichero) {
+    return ctx.importarConVistaPrevia(fichero, "recetas");
+}
+
+/** Tras importar recetas desde la vista previa: repintar y subir */
+export function trasImportarRecetas() {
+    pintarHistorialSiAbierto();
+    if (masterAbierta) pintarMaster();
+    subirHistorial();
 }
 
 /* Nube del historial _______________________________________________________________ */

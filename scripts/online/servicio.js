@@ -1737,6 +1737,41 @@ export async function guardarArteSala(arte, id = null, { categoria = null, autor
     return id;
 }
 
+/**
+ * Guarda varias artes de una vez (importar del máster): una escritura por página del catálogo, no una por arte.
+ * lista: [{ arte, id (null = nueva), categoria, autorOriginal }]. Devuelve los ids, en el mismo orden.
+ */
+export async function guardarArtesSala(lista) {
+    const { db, f, uid } = exigirUsuario();
+    if (!estado.sala) throw Object.assign(new Error("No estás en ninguna sala"), { code: "sin-sala" });
+    const bytes = new Map([...paginasArtes].map(([k, p]) => [k, p.bytes]));
+    const porPagina = new Map();
+    const ids = lista.map(({ arte, id = null, categoria = null, autorOriginal = null }) => {
+        id ??= nuevoIdArteSala();
+        const { id: _id, idCatalogo: _origen, equipada: _equipada, ...datosArte } = arte;
+        const entrada = {
+            autor: autorOriginal?.autor ?? uid,
+            nombreAutor: String((autorOriginal ? autorOriginal.nombreAutor : estado.usuario.nombre) ?? "").slice(0, 80),
+            nombre: String(datosArte.nombre ?? ""),
+            arte: JSON.stringify(datosArte),
+            categoria: categoria ? String(categoria).slice(0, 59) : null
+        };
+        let n = paginaDeArte(id);
+        if (n === null) {
+            n = paginaLibre(bytes, bytesDe(entrada));
+            bytes.set(n, (bytes.get(n) ?? 0) + bytesDe(entrada));
+        }
+        if (!porPagina.has(n)) porPagina.set(n, {});
+        porPagina.get(n)[id] = { ...entrada, actualizado: f.serverTimestamp() };
+        return id;
+    });
+    if (!porPagina.size) return ids;
+    const lote = f.writeBatch(db);
+    porPagina.forEach((artes, n) => lote.set(f.doc(db, "salas", estado.sala.codigo, "catalogoArtes", String(n)), { artes }, { merge: true }));
+    await lote.commit();
+    return ids;
+}
+
 export async function borrarArteSala(id) {
     const { db, f } = exigirUsuario();
     if (!estado.sala) return;

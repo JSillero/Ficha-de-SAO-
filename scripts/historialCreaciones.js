@@ -151,6 +151,16 @@ export function leerImportacion(datos) {
     return datos.paginas.flat().map(cargarEntrada).filter(Boolean);
 }
 
+/* Entradas sueltas (importar / exportar del máster, paqueteMaster.js) */
+/** Todas las recetas reducidas a lo que se guarda */
+export const entradasExportar = () => almacen.entradas().map(almacen.texto);
+/** Añade una receta importada con id nuevo. Devuelve el id, o null si no vale. */
+export const anadirImportada = (receta) => almacen.anadir({ ...receta, id: nuevoIdReceta() })?.id ?? null;
+/** Sustituye una receta por la importada. Devuelve true si se ha guardado. */
+export const sustituirImportada = (id, receta) => Boolean(almacen.sustituir(id, receta));
+/** Receta normalizada (para la vista previa de importar tras editar sus objetos), o null */
+export const cargarReceta = (datos) => cargarEntrada(datos);
+
 /** Cuántas de las recetas importadas ya están (misma clave) */
 export const repetidasAlImportar = (lista) => lista.filter(r => buscarReceta(r.clave)).length;
 

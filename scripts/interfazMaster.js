@@ -667,13 +667,17 @@ let faseEnJuego = 0; // jefe: fase en la que está en la ficha (las pestañas so
 /* Mascota (mascotas.js): { id (null al crear), dueno: { instancia, jugador, nombre } | null, original (instancia del
    dueño al abrir), cristal: { nombre, descripcion, agrietado } }. No se guarda en el máster: se envía al dueño */
 let mascotaEditada = null;
+/* Perfil abierto sobre una copia que se va a importar (abrirPerfilImportando): { alTerminar, alCerrar } o null */
+let importacion = null;
 
 /**
  * Abre el perfil: { crear: true } para un personaje nuevo (npc: true lo empieza como NPC; jefe: true, como jefe;
  * jefeDe: id de una plantilla de NPC, jefe nuevo con ese NPC como fase 1);
  * pesadilla: true, como pesadilla; { plantilla: id } para editar una plantilla del compendio; si no, el de la ficha.
  */
-export function abrirPerfilMaster({ crear = false, npc = false, jefe = false, pesadilla = false, jefeDe = null, plantilla = null, mascota = false, mascotaDe = null } = {}) {
+export function abrirPerfilMaster({ crear = false, npc = false, jefe = false, pesadilla = false, jefeDe = null, plantilla = null, mascota = false, mascotaDe = null, importando = null } = {}) {
+    importacion = importando ? { alTerminar: importando.alTerminar, alCerrar: importando.alCerrar } : null;
+    if (importando) crear = false;
     creando = crear;
     plantillaEditada = !crear && plantilla && compendio.existe(plantilla) ? plantilla : null;
     mascotaEditada = null;
@@ -684,7 +688,8 @@ export function abrirPerfilMaster({ crear = false, npc = false, jefe = false, pe
         borrador.cargarJSON(JSON.parse(mascotaDe.json));
         borrador.esMascota = true;
         mascotaEditada = { id: borrador.idPersonaje, dueno: mascotaDe.dueno, original: mascotaDe.dueno?.instancia ?? null, cristal: { ...mascotaDe.cristal } };
-    } else if (plantillaEditada) borrador.cargarJSON(JSON.parse(compendio.jsonDe(plantillaEditada)));
+    } else if (importando) borrador.cargarJSON(JSON.parse(importando.json));
+    else if (plantillaEditada) borrador.cargarJSON(JSON.parse(compendio.jsonDe(plantillaEditada)));
     else if (!crear) borrador.cargarJSON(JSON.parse(ctx.personaje().toJSONString()));
     else if (jefeDe && compendio.existe(jefeDe)) {
         // Jefe a partir de un NPC del compendio: personaje nuevo (otro id, sin plantilla) con el NPC como fase 1
@@ -714,6 +719,7 @@ function ponerTituloPerfil() {
     el("modalPerfilMasterLabel").textContent = creando
         ? (borrador.esJefe ? "Nuevo jefe" : esPesadilla(borrador) ? "Nueva pesadilla" : borrador.esMascota ? "Nueva mascota"
             : borrador.esNpc ? "Nuevo NPC" : "Nuevo personaje")
+        : importacion ? `Importar: ${borrador.nombre || "Sin nombre"}`
         : mascotaEditada ? `Mascota: ${borrador.nombre || "Sin nombre"}`
         : plantillaEditada ? `Plantilla: ${borrador.nombre || "Sin nombre"}`
         : `Perfil de ${ctx.personaje().nombre || "Sin nombre"}`;
@@ -968,39 +974,23 @@ function pintarProtagonistas(refrescar = true) {
 }
 
 /**
- * Ficha de un jugador en modo lectura (#bloqueUnderworldLectura, lo pinta pintarUnderworldLectura en interfaz.js): sus
- * habilidades del Underworld (habilitadas o no) y sus estadísticas de protagonista ahora frente a con ellas (si las
- * tiene sin habilitar) o sin ellas (si las tiene habilitadas). "" si no es del Underworld o no tiene ninguna rellenada.
+ * Ficha resumida de un jugador en modo lectura, solo para el máster (htmlUwMaster en interfaz.js): si tiene las
+ * habilidades del Underworld habilitadas o no, sus características y el valor de cada habilidad del Underworld.
+ * "" si no es del Underworld.
  */
 export function htmlUnderworldLectura(pj) {
     if (!pj || pj.esNpc || !pj.esUnderworld) return "";
-    const valores = Object.entries(HABILIDADES_UNDERWORLD).map(([hab, { etiqueta, max }]) =>
-        ({ etiqueta, max, valor: Number(pj.habilidadesUnderworld?.[hab]) || 0 }));
-    if (!valores.some(v => v.valor > 0)) return "";
-    const habilitadas = pj.tieneUnderworldActivo();
-    const ahora = estadisticasProtagonista(pj);
-    const otra = habilitadas ? estadisticasSinUnderworld(pj) : estadisticasConUnderworld(pj);
-    const etiquetaOtra = habilitadas ? "Sin habilitar" : "Habilitadas";
-    const filas = FILAS_PROTAGONISTAS.map(({ clave, etiqueta }) => {
-        const a = ahora?.[clave];
-        const b = otra?.[clave];
-        if (typeof a !== "number" && typeof b !== "number") return "";
-        const cambia = a !== b;
-        return `<tr><th scope="row">${etiqueta}</th><td>${cifra(a)}</td><td class="${cambia ? "cambia" : ""}">${cifra(b)}</td></tr>`;
-    }).join("");
-    return `<h3>Habilidades del Underworld · ${habilitadas ? "habilitadas" : "sin habilitar"}</h3>
-        <ul class="habilidades-uw-lectura">
-            ${valores.map(v => `<li><span>${escaparHtml(v.etiqueta)}</span><strong>${v.valor}</strong><small>/ ${v.max}</small></li>`).join("")}
-        </ul>
-        <div class="tabla-protagonistas-marco">
-            <table class="tabla-protagonistas tabla-uw-lectura">
-                <thead><tr><th scope="col"></th><th scope="col">Ahora</th><th scope="col" class="actual">${etiquetaOtra}</th></tr></thead>
-                <tbody>${filas}</tbody>
-            </table>
-        </div>
-        <p class="nota-uw-lectura">${habilitadas
-            ? "Las tiene habilitadas: la última columna son sus valores sin ellas."
-            : "No las tiene habilitadas: la última columna son sus valores si las habilitara."} En dorado, lo que cambia.</p>`;
+    const pastilla = (etiqueta, valor, max) =>
+        `<li><span>${escaparHtml(etiqueta)}</span><strong>${valor}</strong>${max ? `<small>/ ${max}</small>` : ""}</li>`;
+    const caracteristicas = [["fortaleza", "Fortaleza"], ["reflejos", "Reflejos"], ["voluntad", "Voluntad"], ["inteligencia", "Inteligencia"]]
+        .map(([clave, etiqueta]) => pastilla(etiqueta, Number(pj[clave]) || 0)).join("");
+    const habilidades = Object.entries(HABILIDADES_UNDERWORLD)
+        .map(([hab, { etiqueta, max }]) => pastilla(etiqueta, Number(pj.habilidadesUnderworld?.[hab]) || 0, max)).join("");
+    return `<p class="nota-uw-lectura">Habilidades del Underworld ${pj.tieneUnderworldActivo() ? "habilitadas" : "deshabilitadas"}</p>
+        <p class="nota-uw-lectura">Características</p>
+        <ul class="habilidades-uw-lectura">${caracteristicas}</ul>
+        <p class="nota-uw-lectura">Habilidades del Underworld</p>
+        <ul class="habilidades-uw-lectura">${habilidades}</ul>`;
 }
 
 /* Fichas de la profesión en el perfil (crearFichas en inicializarPerfilMaster): se sincronizan en pintarPerfil */
@@ -1024,7 +1014,7 @@ function pintarPerfil() {
     el("perfilMasterNombre").value = pj.nombre;
     el("perfilMasterNombreReal").value = pj.nombreReal;
     // Pasar los cambios de una copia en juego a su plantilla (no al crear ni al editar una plantilla)
-    el("perfilMasterCompendio").hidden = creando || Boolean(plantillaEditada) || Boolean(mascotaEditada);
+    el("perfilMasterCompendio").hidden = creando || Boolean(plantillaEditada) || Boolean(mascotaEditada) || Boolean(importacion);
     const tienePlantilla = compendio.existe(pj.idPlantilla);
     el("perfilMasterPlantilla").textContent = tienePlantilla ? "(es una copia de una plantilla)" : "(sin plantilla en el compendio)";
     const sobrescribir = el("perfilMasterCompendio").querySelector('[data-compendio="sobrescribir"]');
@@ -1100,7 +1090,7 @@ function filaArtePerfil(arte, indice) {
             <div class="objeto-detalle">${escaparHtml(estado)} · ${escaparHtml(ctx.detalleArte(arte))}</div>
             ${inactiva ? `<div class="arte-inactiva">Inactiva: ${escaparHtml(inactiva.replace(/^Requisitos no cumplidos: /, "falta "))}</div>` : ""}
         </div>
-        <div class="objeto-acciones">${botonObjeto("editar", "editar", "Editar")}${equipar}${botonObjeto("descartar", "descartar", "Borrar")}</div>
+        <div class="objeto-acciones">${arte.onirica ? "" : ctx.botonAlCatalogo()}${botonObjeto("editar", "editar", "Editar")}${equipar}${botonObjeto("descartar", "descartar", "Borrar")}</div>
     </div>`;
 }
 
@@ -1127,6 +1117,10 @@ async function accionArtePerfil(indice, accion) {
     const pj = borrador;
     const arte = pj.artes[indice];
     if (!arte) return;
+    if (accion === "alCatalogo") {
+        ctx.anadirArteAlCatalogo(arte);
+        return;
+    }
     if (accion === "editar") {
         const origen = el("modalPerfilMaster");
         if (arte.onirica) ctx.abrirEditorOnirica(arte, origen, opcionesArte());
@@ -1617,7 +1611,7 @@ function aceptarPerfil() {
     const aviso = el("avisoPerfilMaster");
     // Los NPC pueden repetir nombre (en el máster y en la sala)
     const motivo = !pj.nombre ? "Escribe un nombre."
-        : pj.esNpc ? null
+        : pj.esNpc || importacion ? null
         : master.nombreUsado(pj.nombre, pj.idPersonaje) ? `Ya tienes un personaje llamado "${pj.nombre}".`
         : motivoNombreNoDisponible(pj.nombre);
     if (motivo) {
@@ -1630,6 +1624,14 @@ function aceptarPerfil() {
         return;
     }
     reproducir("click");
+    // Copia que se va a importar: vuelve a la vista previa (el nombre repetido se resuelve allí)
+    if (importacion) {
+        limpiarPesadilla(pj);
+        if (esJefe(pj)) reiniciarJefe(pj);
+        importacion.alTerminar(pj.toJSONString());
+        bootstrap.Modal.getOrCreateInstance(el("modalPerfilMaster")).hide();
+        return;
+    }
     // Pesadilla: sin recompensa, EXP que dar, PA ni neutralidad
     limpiarPesadilla(pj);
     // Jefe: al crear (o en una plantilla) empieza en la fase 1 con la vida llena; al editar vuelve a la fase en juego
@@ -1798,6 +1800,13 @@ function inicializarPerfilMaster() {
     });
     el("modalPerfilMaster").addEventListener("hidden.bs.modal", () => {
         setTimeout(() => {
+            // Copia que se iba a importar: se vuelve a la vista previa (si no se ha ido a otra ventana, p. ej. un objeto)
+            if (importacion && !document.querySelector(".modal.show")) {
+                const { alCerrar } = importacion;
+                importacion = null;
+                alCerrar();
+                return;
+            }
             if (!volverAlCompendio || document.querySelector(".modal.show")) return;
             volverAlCompendio = false;
             abrirCompendio();
@@ -2031,25 +2040,29 @@ function exportarCompendio() {
     setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
 }
 
-async function importarCompendio(fichero) {
-    let lista = [];
-    try {
-        lista = compendio.leerImportacion(JSON.parse(await fichero.text()));
-    } catch {
-        lista = [];
-    }
-    if (!lista.length) {
-        ctx.aviso("Importar", ["El fichero no tiene NPC: elige un compendio exportado o la ficha de un NPC."]);
-        return;
-    }
-    const ok = await ctx.confirmar({
-        titulo: "Importar NPC",
-        texto: `¿Añadir ${lista.length} NPC al compendio? Los que ya tienes se conservan.`
-    });
-    if (!ok) return;
-    compendio.importar(lista);
+/* Importar NPC: vista previa del máster (interfazPaqueteMaster.js) con solo el compendio de NPC */
+const importarCompendio = (fichero) => ctx.importarConVistaPrevia(fichero, "npc");
+
+/** Tras importar NPC desde la vista previa: repintar y subir */
+export function trasImportarNpc() {
     pintarCompendio();
     subirCompendio();
+}
+
+/** Tras importar personajes: si uno es el de la ficha, se vuelve a abrir con lo importado; la cabecera, al día */
+export function trasImportarPersonajes(ids) {
+    const activo = ctx.personaje().idPersonaje;
+    if (!ctx.lectura() && ids.includes(activo)) {
+        const datos = master.datosPersonaje(activo);
+        if (datos?.json) ctx.abrirFicha(datos.json, datos.guardada ?? "");
+    }
+    actualizarHudMaster();
+}
+
+/** Perfil del máster sobre una copia que se va a importar (paqueteMaster.js): no se guarda en ningún sitio;
+    al aceptar se pasa el JSON a alTerminar y al cerrar se llama a alCerrar */
+export function abrirPerfilImportando(json, { alTerminar, alCerrar }) {
+    abrirPerfilMaster({ importando: { json, alTerminar, alCerrar } });
 }
 
 function inicializarCompendio() {

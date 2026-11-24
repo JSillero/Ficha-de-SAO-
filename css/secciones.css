@@ -3110,6 +3110,17 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     display: none !important;
 }
 
+/* Caras del dado de un arte (pintarCarasDado en inicializarFormularioArte): una ranura desplegable por cara */
+.lista-caras-dado {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.lista-caras-dado[hidden] {
+    display: none;
+}
+
 /* Habilidades oníricas en Artes equipadas (actualizarArtes en interfaz.js): encima de la memoria de artes */
 #bloqueOniricas {
     display: flex;
@@ -3709,7 +3720,7 @@ body.modo-pesadilla .valor-npc[data-valor="puntosArteMax"] {
 /* En modo lectura no se ven los botones que cambian algo (las acciones ya están bloqueadas en interfaz.js) */
 /* (salvo lo marcado .permitido-lectura, el botón de añadir al compendio de objetos del máster, el botín de uno de
    sus personajes, .botin-otro en #modalBotin, y las ventanas del máster, .ventana-master: magia, creación...) */
-body.modo-lectura .objeto-acciones > :not(.permitido-lectura):not(.btn-al-compendio):not(.botin-otro *):not(.ventana-master *),
+body.modo-lectura .objeto-acciones > :not(.permitido-lectura):not(.btn-al-compendio):not(.btn-al-catalogo):not(.botin-otro *):not(.ventana-master *),
 body.modo-lectura .objeto-eleccion:not(.botin-otro *):not(.ventana-master *),
 body.modo-lectura .btn-crear-objeto:not(.botin-otro *):not(.ventana-master *),
 body.modo-lectura .botones-cabecera-modal:not(.permitido-lectura):not(.ventana-master *),
@@ -4409,6 +4420,85 @@ body:not(.modo-master) .solo-master {
     color: #888;
     text-transform: uppercase;
     letter-spacing: 0.06em;
+}
+
+/* Rejilla con buscador y grupos plegados (crearRejilla en formularioSao.js): la lista es lo que se repinta; los grupos
+   poco usados (resistencias, ventaja, crítico fácil…) son acordeones cerrados */
+.form-sao .rejilla-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.form-sao .rejilla-buscar {
+    width: 100%;
+    padding: 4px 2px;
+    border: none;
+    border-bottom: 1px solid #c9c9c9;
+    background: transparent;
+    font-size: 13px;
+    color: #5a5a5a;
+    outline: none;
+}
+
+.form-sao .rejilla-buscar:focus {
+    border-bottom-color: #EBA601;
+}
+
+.form-sao .rejilla-buscar[hidden] {
+    display: none;
+}
+
+.form-sao .rejilla-plegable {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.form-sao .rejilla-plegable > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 11px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.form-sao .rejilla-plegable > summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Flecha que gira al abrir */
+.form-sao .rejilla-plegable > summary::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-right: 2px solid #888;
+    border-bottom: 2px solid #888;
+    transform: rotate(-45deg);
+    transition: transform 0.2s;
+}
+
+.form-sao .rejilla-plegable[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+.form-sao .rejilla-plegable > summary:hover {
+    color: #EBA601;
+}
+
+.form-sao .rejilla-cuantas {
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.form-sao .rejilla-sin-resultados {
+    margin: 0;
+    font-size: 12px;
+    color: #888;
 }
 
 .form-sao .rejilla-opciones {
@@ -5790,19 +5880,8 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     color: #888;
 }
 
-/* Modo lectura del máster (htmlUnderworldLectura en interfazMaster.js, pintarUnderworldLectura en interfaz.js):
-   bajo las características, habilidades del Underworld del jugador y sus estadísticas con y sin ellas. En la ficha:
-   dorado y gris, sin el azul de las ventanas */
-.bloque-uw-lectura[hidden] {
-    display: none;
-}
-
-.bloque-uw-lectura {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
+/* Underworld de un jugador en su ficha resumida, solo para el máster (htmlUnderworldLectura en interfazMaster.js,
+   htmlUwMaster en interfaz.js): habilitadas o no, características y habilidades del Underworld en pastillas */
 .habilidades-uw-lectura {
     display: flex;
     flex-wrap: wrap;
@@ -5817,15 +5896,15 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     align-items: baseline;
     gap: 4px;
     padding: 2px 10px;
-    border: 1px solid #e3d3a6;
     border-radius: 999px;
     background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
     font-size: 12px;
     color: #5a5a5a;
 }
 
 .habilidades-uw-lectura strong {
-    color: #8a6d2a;
+    color: #4D4D4D;
     font-size: 13px;
 }
 
@@ -5833,19 +5912,8 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     color: #888;
 }
 
-.tabla-uw-lectura .actual {
-    border-left: 2px solid #e3d3a6;
-    color: #8a6d2a;
-    font-weight: normal;
-}
-
-.tabla-uw-lectura td.cambia {
-    color: #EBA601;
-    font-weight: bold;
-}
-
 .nota-uw-lectura {
-    margin: 0;
+    margin: 4px 0 0;
     font-size: 12px;
     color: #888;
 }
@@ -6486,4 +6554,43 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
 
 .fichas-dueno .lista-vacia {
     margin: 0;
+}
+
+/* Importar / exportar del máster (interfazPaqueteMaster.js): un apartado por ranura desplegable, una fila por entrada
+   con Sustituir / Nuevo / Descartar (fichas-modo-estado) y editar; las descartadas, atenuadas */
+.lista-apartados-paquete {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.fila-importar .objeto-acciones {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+}
+
+.fila-importar.descartada .objeto-info,
+.fila-importar.descartada .objeto-icono {
+    opacity: 0.45;
+}
+
+.modal-sao .fila-importar .marca-existe {
+    color: #c0392b;
+}
+
+.objetos-receta-importar {
+    justify-content: flex-start;
+    margin-top: 4px;
+}
+
+@media (max-width: 600px) {
+    .fila-importar {
+        flex-wrap: wrap;
+    }
+
+    .fila-importar .objeto-acciones {
+        width: 100%;
+    }
 }

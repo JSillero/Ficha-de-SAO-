@@ -386,20 +386,11 @@ function exportar() {
     setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
 }
 
-async function importar(fichero) {
-    let lista = [];
-    try {
-        lista = compendio.leerImportacion(JSON.parse(await fichero.text()));
-    } catch {
-        lista = [];
-    }
-    if (!lista.length) {
-        ctx.aviso("Importar", ["El fichero no tiene objetos: elige un compendio de objetos exportado."]);
-        return;
-    }
-    const ok = await ctx.confirmar({ titulo: "Importar objetos", texto: `¿Añadir ${lista.length} objetos al compendio? Los que ya tienes se conservan.` });
-    if (!ok) return;
-    compendio.importar(lista);
+/* Importar: vista previa del máster (interfazPaqueteMaster.js) con solo los objetos */
+const importar = (fichero) => ctx.importarConVistaPrevia(fichero, "objetos");
+
+/** Tras importar objetos desde la vista previa: repintar y subir */
+export function trasImportarObjetos() {
     pintarSiAbierto();
     subirCambios();
 }

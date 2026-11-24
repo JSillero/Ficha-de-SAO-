@@ -5,9 +5,9 @@
 import PJ, { ESTADOS_LISTA, HABILIDADES_UNDERWORLD, HABILIDADES_LISTA } from "./PJ.js";
 import Equipamiento, { esArmaFuego } from "./equipamiento.js";
 import Modificador, { TURNOS_PERMANENTE } from "./modificador.js";
-import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado } from "./objetos.js";
+import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado, soloInhabilitaEscudo } from "./objetos.js";
 import { cargarEfectos } from "./efectosEquipo.js";
-import { cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles } from "./artes.js";
+import { cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles, tirarDadoArte, arteConCara, calcularDannoArte } from "./artes.js";
 import { convertirEnJefe, copiarFase, aplicarFase, esJefe, faseActual, numeroFases } from "./jefes.js";
 import { limpiarPesadilla } from "./npc.js";
 import { aplicarDanno, activarEstado } from "./estados.js";
@@ -447,24 +447,29 @@ export function comprobarEfectosNuevos() {
     for (let i = 0; i < 4; i++) iniciarTurno(pj);
     pj.calcularCaracteristicas();
     if (pj.armadura !== 3) fallos.push(`Tras acabar la rotura la armadura es ${pj.armadura} (esperado 3).`);
-    // Escudo inhabilitado: solo con el escudo levantado y una tirada que llegue a la Defensa sin escudo
-    const conEscudo = () => {
+    // Escudo inhabilitado (potencia N): resta N a la Defensa del escudo y lo que la supera es daño extra; sin escudo
+    // levantado, N de daño extra; si el escudo para el golpe (solo llega a la Defensa sin él), solo el estado
+    const conEscudo = (defensa = 4) => {
         const x = nuevo();
         x.manoIzquierda = new Equipamiento("Escudo", "", "escudo", 0, 0, 0);
-        x.manoIzquierda.defensa = 2;
+        x.manoIzquierda.defensa = defensa;
         x.manoIzquierda.enUso = true;
         x.calcularCaracteristicas();
         return x;
     };
-    const golpeEscudo = { nombre: "Prueba", pv: 0, estados: [{ clave: "escudoInhabilitado", valor: 1, turnos: 3, probabilidad: 100 }] };
-    pj = conEscudo();
-    aplicarEfectosPrevios(pj, golpeEscudo, { tirada: defensaSinEscudo(pj) - 1 });
-    if (!pj.manoIzquierda.enUso || (Number(pj.estados.escudoInhabilitado?.valor) || 0) > 0) fallos.push("Escudo inhabilitado sin llegar a la Defensa sin escudo.");
-    aplicarEfectosPrevios(pj, golpeEscudo, { tirada: defensaSinEscudo(pj) });
-    if (pj.manoIzquierda.enUso || !motivoEscudoInhabilitado(pj, pj.manoIzquierda)) fallos.push("El escudo no cae o se puede seguir usando.");
+    const golpeEscudo = (valor) => ({ nombre: "Prueba", pv: 0, estados: [{ clave: "escudoInhabilitado", valor, turnos: 3, probabilidad: 100 }] });
+    pj = conEscudo(4);
+    const defensaConEscudo = pj.defensa;
+    if (!soloInhabilitaEscudo(pj, golpeEscudo(2), defensaSinEscudo(pj)) || soloInhabilitaEscudo(pj, golpeEscudo(2), defensaConEscudo)
+        || soloInhabilitaEscudo(pj, golpeEscudo(2), defensaSinEscudo(pj) - 1)) fallos.push("soloInhabilitaEscudo no distingue las tres tiradas.");
+    let previo = aplicarEfectosPrevios(pj, golpeEscudo(2), { soloEscudo: true });
+    if (previo.dannoExtra !== 0 || pj.getDefensaEscudos() !== 2 || !pj.manoIzquierda.enUso) fallos.push(`Escudo que para el golpe: extra ${previo.dannoExtra}, Defensa del escudo ${pj.getDefensaEscudos()} (esperado 0 y 2, levantado).`);
+    if (!motivoEscudoInhabilitado(pj, pj.manoIzquierda, "guardar") || motivoEscudoInhabilitado(pj, pj.manoIzquierda, "levantar")) fallos.push("Inhabilitado: debe poder levantarse (aún da Defensa) y no guardarse.");
+    previo = aplicarEfectosPrevios(pj, golpeEscudo(5), {});
+    if (previo.dannoExtra !== 3 || pj.manoIzquierda.enUso || !motivoEscudoInhabilitado(pj, pj.manoIzquierda, "levantar")) fallos.push(`Potencia 5 contra escudo +2: extra ${previo.dannoExtra} (esperado 3), el escudo debe caer y no levantarse.`);
     pj = nuevo();
-    aplicarEfectosPrevios(pj, golpeEscudo, { tirada: null });
-    if ((Number(pj.estados.escudoInhabilitado?.valor) || 0) > 0) fallos.push("Escudo inhabilitado sin escudo levantado.");
+    previo = aplicarEfectosPrevios(pj, golpeEscudo(6), {});
+    if (previo.dannoExtra !== 6 || (Number(pj.estados.escudoInhabilitado?.valor) || 0) > 0) fallos.push(`Sin escudo levantado: extra ${previo.dannoExtra} (esperado 6) y sin estado.`);
     // Soñar despierto: daño de pesadilla ×2 después de la armadura (5 − 3 = 2 → 4)
     pj = nuevo();
     aplicarDanno(pj, 5, "fisico", { multiplicador: 2 });
@@ -632,6 +637,74 @@ export function comprobarSacro() {
     return fallos.map(f => `Sacro: ${f}`);
 }
 
+/* Resistencias en % (resp_<tipo>) en aplicarDanno: después de la fija o de la armadura, sumadas hasta 100 % */
+export function comprobarResistenciaPct() {
+    const fallos = [];
+    const nuevo = () => {
+        const pj = new PJ();
+        pj.calcularCaracteristicas();
+        pj.vida = 100;
+        return pj;
+    };
+    let pj = nuevo();
+    pj.modificadores.push(new Modificador("fija", "res_fuego", 3, TURNOS_PERMANENTE), new Modificador("pct", "resp_fuego", 50, TURNOS_PERMANENTE));
+    aplicarDanno(pj, 10, "fuego");
+    if (pj.estados.quemadura?.valor !== 3) fallos.push(`10 de fuego con resistencia 3 y 50 %: quemadura ${pj.estados.quemadura?.valor} (esperado 3).`);
+    pj = nuevo();
+    pj.modificadores.push(new Modificador("a", "resp_fisico", 30, TURNOS_PERMANENTE), new Modificador("b", "resp_fisico", 40, TURNOS_PERMANENTE));
+    aplicarDanno(pj, 10, "fisico");
+    if (pj.vida !== 97) fallos.push(`10 físicos con 30 % + 40 %: PV ${pj.vida} (esperado 97).`);
+    pj = nuevo();
+    pj.modificadores.push(new Modificador("c", "resp_fisico", 150, TURNOS_PERMANENTE));
+    aplicarDanno(pj, 10, "fisico");
+    if (pj.vida !== 100) fallos.push("Más de 100 % no se limita a 100 %.");
+    return fallos.map(f => `Resistencia %: ${f}`);
+}
+
+/* Modificadores de ventaja (ventaja_<objetivo>) y crítico fácil (critFacil_<objetivo>): PJ.getModoTirada */
+export function comprobarVentajaModificadores() {
+    const fallos = [];
+    const pj = new PJ();
+    pj.modificadores.push(new Modificador("v", "ventaja_combate", 2, TURNOS_PERMANENTE),
+        new Modificador("d", "ventaja_ataque", -1, TURNOS_PERMANENTE),
+        new Modificador("c", "critFacil_arma_estoque", 1, TURNOS_PERMANENTE));
+    pj.calcularCaracteristicas();
+    const estoque = pj.getModoTirada({ habilidad: "combate", arma: "estoque", ataque: true });
+    if (estoque.niveles !== 1 || !estoque.criticoFacil) fallos.push(`Ataque con estoque: ${JSON.stringify(estoque)} (esperado 1 nivel y crítico fácil).`);
+    const espada = pj.getModoTirada({ habilidad: "combate", arma: "espada", ataque: true });
+    if (espada.criticoFacil) fallos.push("El crítico fácil del estoque cuenta con la espada.");
+    const reflejos = pj.getModoTirada({ caracteristica: "reflejos" });
+    if (reflejos.modos.length) fallos.push("Una tirada de Reflejos recibe la ventaja de Combate.");
+    return fallos.map(f => `Ventaja: ${f}`);
+}
+
+/* Artes con dado (arteConCara, tirarDadoArte): volver a tirar, PA ganados y lo que suma cada cara */
+export function comprobarDadoArte() {
+    const fallos = [];
+    const arte = cargarArte({
+        nombre: "Prueba dado", tipo: "activa", uso: { tipo: "parte", parte: "derecha" }, danno: 1, costePA: 0,
+        dado: { efectos: [
+            { nombre: "Uno", danno: 4, atraviesaArmadura: true },
+            { nombre: "Otra", haceDanno: false, retirar: true, pa: 1 }
+        ] }
+    });
+    if (arte.dado?.caras !== 2) fallos.push("El dado no se carga con 2 caras.");
+    let i = 0;
+    const secuencia = [0.9, 0.9, 0.1];
+    const tirada = tirarDadoArte(arte, () => secuencia[i++]);
+    if (tirada.tiradas.join() !== "2,2,1" || tirada.paGanados !== 2 || tirada.cara?.nombre !== "Uno") {
+        fallos.push(`Volver a tirar: ${JSON.stringify(tirada)} (esperado 2,2,1, 2 PA, cara Uno).`);
+    }
+    const pj = new PJ();
+    pj.calcularCaracteristicas();
+    const golpes = calcularDannoArte(pj, arteConCara(arte, tirada.cara), null);
+    if (golpes?.[0]?.total !== 5 || !golpes[0].atraviesaArmadura) fallos.push(`Daño de la cara: ${JSON.stringify(golpes)} (esperado 5, atraviesa).`);
+    const siempreRetira = tirarDadoArte(arte, () => 0.9);
+    if (siempreRetira.cara !== null || siempreRetira.tiradas.length !== 11) fallos.push("No se corta tras 10 retiradas seguidas.");
+    if (JSON.stringify(cargarArte(JSON.parse(JSON.stringify(arte))).dado) !== JSON.stringify(arte.dado)) fallos.push("El dado no sobrevive a guardar y cargar.");
+    return fallos.map(f => `Dado de arte: ${f}`);
+}
+
 /**
  * Ejecuta todas las comprobaciones y devuelve el informe.
  */
@@ -644,7 +717,8 @@ export function ejecutarDebug(personaje, documento = document) {
     return {
         idaVueltaActual: actual.diferencias,
         idaVueltaPrueba: [...prueba.diferencias, ...npc.diferencias.map(d => `NPC: ${d}`), ...jefe.diferencias.map(d => `Jefe: ${d}`),
-            ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos()],
+            ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(),
+            ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte()],
         camposSinGuardar: [...new Set([...actual.sinGuardar, ...prueba.sinGuardar, ...npc.sinGuardar, ...jefe.sinGuardar, ...pesadilla.sinGuardar])],
         interfaz: verificarInterfaz(personaje, documento),
         avisos: validarFicha(personaje)

@@ -52,8 +52,8 @@ export const ESTADOS_INFO = {
         descripcion: "Por cada punto de potencia: +3 Carisma y −1 al resto de habilidades (salvo Sacro). Por cada punto que una habilidad quede por debajo de 0, 10 % de que cualquier acción salga mal y haga algo absurdo. Desventaja en resistencia a la convicción." },
     rotura: { etiqueta: "Rotura de armadura", icono: "rotura", color: "#7F8C8D", unidad: "−Armadura", turnos: DURACION_ELEMENTAL,
         descripcion: "Resta su potencia a la armadura. Al recibirla, lo que la potencia supere a la armadura que quedaba entra una vez como daño directo, antes del daño del golpe." },
-    escudoInhabilitado: { etiqueta: "Escudo inhabilitado", icono: "escudoInhabilitado", color: "#8E5A2B", unidad: null, turnos: DURACION_ELEMENTAL,
-        descripcion: "El escudo cae y no se puede levantar ni guardar en el inventario. Un golpe solo lo provoca si el escudo está levantado y la tirada supera la Defensa sin el escudo." },
+    escudoInhabilitado: { etiqueta: "Escudo inhabilitado", icono: "escudoInhabilitado", color: "#8E5A2B", unidad: "−Defensa del escudo", turnos: DURACION_ELEMENTAL,
+        descripcion: "Resta su potencia a la Defensa de los escudos levantados; el escudo no se puede guardar y solo se levanta si aún da Defensa. Con el escudo levantado, lo que la potencia supere a su Defensa entra como daño físico extra; sin escudo levantado, toda la potencia. Si el golpe no llega a la Defensa con escudo pero sí a la Defensa sin él, solo se aplica el estado." },
     sonarDespierto: { etiqueta: "Soñar despierto", icono: "sonarDespierto", color: "#5DADE2", colorGlifo: "#1B2631", unidad: null, turnos: DURACION_ELEMENTAL,
         descripcion: "Ventaja en las tiradas con Voluntad. Las pesadillas le hacen el doble de daño. Al crear un objeto con la profesión tira además Voluntad y el máster puede encantarlo." }
 };
@@ -120,6 +120,18 @@ function sumarElemental(pj, estado, cantidad) {
 }
 
 /**
+ * Resistencia en % de pj a un tipo de daño ("fisico" o un elemento) sobre una cantidad ya reducida por la fija o la
+ * armadura. null si no tiene (o la cantidad es 0); si no, { cantidad (hacia abajo), linea } para el resumen.
+ */
+function aplicarResistenciaPct(pj, tipo, cantidad) {
+    const pct = pj.getResistenciaPct?.(tipo) ?? 0;
+    if (!pct || cantidad <= 0) return null;
+    const resultado = Math.max(0, Math.floor(cantidad * (1 - pct / 100)));
+    const nombre = tipo === "fisico" ? "Reducción de daño físico" : `Resistencia a ${TIPOS_DANNO[tipo].etiqueta.toLowerCase()}`;
+    return { cantidad: resultado, linea: `${nombre} ${pct} %: ${cantidad} → ${resultado}` };
+}
+
+/**
  * Aplica daño al personaje.
  * @param {string} tipo clave de TIPOS_DANNO
  * @param {{ ignorarArmadura?: boolean }} opciones
@@ -149,6 +161,15 @@ export function aplicarDanno(pj, cantidad, tipo, opciones = {}) {
             if (recibido === 0) return [`Impacto ${cantidad} − resistencia a ${etiqueta} ${resistencia}: sin efecto`];
             resumen.push(`Impacto ${cantidad} − resistencia a ${etiqueta} ${resistencia} = ${recibido}`);
             cantidad = recibido;
+        }
+    }
+    // Resistencia en % (modificadores resp_<elemento>): después de la fija
+    if (ELEMENTOS.includes(tipo)) {
+        const pct = aplicarResistenciaPct(pj, tipo, cantidad);
+        if (pct) {
+            if (pct.cantidad === 0) return [...resumen, pct.linea + ": sin efecto"];
+            resumen.push(pct.linea);
+            cantidad = pct.cantidad;
         }
     }
     if (multiplicador > 1 && ELEMENTOS.includes(tipo)) {
@@ -192,13 +213,19 @@ export function aplicarDanno(pj, cantidad, tipo, opciones = {}) {
         case "fisico": {
             // La armadura resta daño a cada impacto
             const armadura = opciones.ignorarArmadura ? 0 : Math.max(0, Number(pj.armadura) || 0);
-            const trasArmadura = Math.max(0, cantidad - armadura);
-            const recibido = Math.floor(trasArmadura * multiplicador);
-            const antes = pj.vida;
-            pj.vida -= recibido; // puede quedar en negativo (muerte al empezar turno)
+            let trasArmadura = Math.max(0, cantidad - armadura);
             resumen.push(armadura > 0
                 ? `Impacto ${cantidad} − armadura ${armadura} = ${trasArmadura} de daño`
                 : `${trasArmadura} de daño${opciones.ignorarArmadura ? " (ignora armadura)" : ""}`);
+            // Reducción en % (modificadores resp_fisico): después de la armadura, también si la atraviesa
+            const pct = aplicarResistenciaPct(pj, "fisico", trasArmadura);
+            if (pct) {
+                resumen.push(pct.linea);
+                trasArmadura = pct.cantidad;
+            }
+            const recibido = Math.floor(trasArmadura * multiplicador);
+            const antes = pj.vida;
+            pj.vida -= recibido; // puede quedar en negativo (muerte al empezar turno)
             if (multiplicador > 1 && trasArmadura > 0) resumen.push(`${nota}: ${trasArmadura} → ${recibido}`);
             if (pj.vida !== antes) resumen.push(`PV: ${antes} → ${pj.vida}`);
             rompeSigilo = recibido > 0;

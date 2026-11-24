@@ -31,14 +31,14 @@ import { inicializarSacroMaster, abrirHechizosMaster, hechizosPendientes, encola
 import { cinturonesPuestos, huecosCinturon, motivoNoCinturon, meterEnCinturon, sacarDeCinturon, descartarDeCinturon, anadirACinturon, objetoCinturon, destinoSacar } from "./cinturon.js";
 import { sanearHtmlDiario, paginaLlena, anadirPagina, borrarPagina, motivoNoAnadirPagina, MAX_CARACTERES_PAGINA, ETIQUETA_TITULO_DIARIO } from "./diario.js";
 import { ejecutarTirada, combinarModos, esCritico, mostrarPopupDanno } from "./dados.js";
-import { prepararAtaqueSinArma, calcularDannoSinArma, multPatada, prepararAtaque, prepararAtaqueNpc, aciertoNpc, calcularDannoAtaque, prepararLanzamiento, calcularDannoLanzamiento, calcularDannoLanzamientoArma, describirEfecto } from "./ataque.js";
+import { caracteristicaArma, prepararAtaqueSinArma, calcularDannoSinArma, multPatada, prepararAtaque, prepararAtaqueNpc, aciertoNpc, calcularDannoAtaque, prepararLanzamiento, calcularDannoLanzamiento, calcularDannoLanzamientoArma, describirEfecto } from "./ataque.js";
 import {
     TIPOS_OBJETO, TIPOS_MATERIAL, detalleMaterial, MAX_PILA_INVENTARIO, ELEMENTOS_ARROJADIZA, cargarObjeto, anadirAInventario, anadirABaul,
     transferirABaul, transferirAInventario, descartar, comer, beberPocion, aplicarPocionAArma, manosConArma,
     usarCristal, lanzarArrojadiza, manoParaUsar, categoriaEquipo, objetoEn, TIPOS_CINTURON, esCristalElemental, cristalConElemento, manosParaEquipar, motivoNoEquipar, equipar,
     equiparIntercambia, destinosIntercambio, planIntercambio, equiparIntercambiando, equipoEnRanura, nombreEquipo as nombreDeEquipo, hayHuecoLibre,
     motivoNoGuardar, motivoNoBeber, guardarEquipado, ranuraTieneEquipo, getCantidadAccesoriosPorArmadura, ranurasAccesorio, cabenEnInventario,
-    anadirCor, gastarCor, anadirEgo, gastarEgo, accesorioVacio, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, inhabilitaEscudo, defensaSinEscudo, motivoEscudoInhabilitado, ofrecerObjeto, consumirOfrecido,
+    anadirCor, gastarCor, anadirEgo, gastarEgo, accesorioVacio, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, soloInhabilitaEscudo, motivoEscudoInhabilitado, ofrecerObjeto, consumirOfrecido,
     capacidadInventario, ajustarInventario, cargarObjetosClave, motivoNoLanzar, lanzarArma, recogerArma, motivoNoRecoger, destinoRecoger,
     moverEnLista
 } from "./objetos.js";
@@ -61,7 +61,7 @@ import {
     inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
     abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
     guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
-    esDelMasterDeSala
+    esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote
 } from "./interfazOnline.js";
 import {
     ZONAS, MOTIVOS_ZONA, cambiarZona, esZonaSegura, baulAccesible, puedeRepartirHabilidades, puedeRecibirDanno,
@@ -72,16 +72,17 @@ import { inicializarMaster, restaurarMaster, guardarActivo as guardarActivoMaste
     proveedorSala as proveedorSalaMaster, alCambiarSala as alCambiarSalaMaster, estaEnTurno as estaEnTurnoMaster,
     alIniciarTurno as alIniciarTurnoMaster, getUltimoTurno as getUltimoTurnoMaster, htmlUnderworldLectura,
     leerPersonaje as leerPersonajeMaster, conPersonaje as conPersonajeMaster, tamanoPaginaCompendio,
-    retirarNpcMuerto, retirarPersonajeMuerto } from "./interfazMaster.js";
+    retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando } from "./interfazMaster.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
-import { inicializarCompendioObjetos, anadirAlCompendio } from "./interfazCompendioObjetos.js";
+import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos } from "./interfazCompendioObjetos.js";
+import { inicializarPaqueteMaster, abrirExportarMaster, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
 import { inicializarTrueque, comprobarTruequeColgado } from "./interfazTrueque.js";
 import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPendientes, abrirHistorialCreaciones,
-    exportarHistorialCreaciones } from "./interfazCreacion.js";
+    exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
 import { reproducir, iniciarBucle, pararBucle, precargarSonidos, estaSilenciado, setSilenciado } from "./sonidos.js";
-import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos } from "./debug.js";
+import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte } from "./debug.js";
 import {
     descargarCatalogo, copiarDelCatalogo, estadoRequisitos, motivoRequisitos, ranurasUsadas, PARTES_USO_ARTE,
     equiparArte, desequiparArte, motivoNoEquiparArte, motivoNoDesequiparArte, usarArte, motivoNoUsarArte, partesDeArte,
@@ -89,7 +90,9 @@ import {
     CATEGORIA_SIN_CATALOGAR, categoriaPorDefecto, normalizarCategoria, etiquetaCategoria,
     desbloqueosDisponibles, desbloqueosNaturales, anadirDesbloqueos, quitarDesbloqueos, motivoNoConseguirArte, conseguirArte,
     motivoInactiva, crearOnirica, motivoNoCrearOnirica, arteActiva, puedeTenerOniricas,
-    ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ETIQUETAS_ARMADURA as ETIQUETAS_TIPO_ARMADURA
+    cargarCaraDado, caraDadoVacia, MIN_CARAS_DADO_ARTE, MAX_CARAS_DADO_ARTE, MAX_RETIRADAS_DADO_ARTE, MAX_MULT_BONO_CAC,
+    ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ETIQUETAS_ARMADURA as ETIQUETAS_TIPO_ARMADURA,
+    ETIQUETAS_PROFESION as ETIQUETAS_PROFESION_ARTE
 } from "./artes.js";
 
 let personaje = new PJ(); //objeto que almaacena y define el comportamiento y limites de toda la informacion relevante
@@ -241,7 +244,9 @@ inputNombre.addEventListener('click', () => {
 
 /* Perfil: el tuyo; en modo máster, su perfil editable; en modo lectura, la ficha resumida del jugador */
 function abrirPerfilSegunModo() {
-    if (lectura || viendoMascota()) mostrarFichaResumen(`Ficha de ${personaje.nombre || "Sin nombre"}`, resumenPropio());
+    // El máster mirando a un jugador ve además sus habilidades del Underworld (htmlUnderworldLectura)
+    if (lectura || viendoMascota()) mostrarFichaResumen(`Ficha de ${personaje.nombre || "Sin nombre"}`, resumenPropio(),
+        { underworldMaster: Boolean(lectura) && MODO_MASTER });
     else if (MODO_MASTER) abrirPerfilMaster();
     else abrirPerfil();
 }
@@ -473,7 +478,6 @@ function actualizarTodo() {
     // Modo máster: sus personajes en la cabecera, con el de la ficha al día
     actualizarHudMaster();
     aplicarBloqueoMascota(); // mascota en la ficha: solo actúa en combate
-    pintarUnderworldLectura();
     // Modo lectura: no se publica nada (la ficha es de un jugador) y no se puede tocar nada
     if (lectura) {
         actualizarBrilloTurno();
@@ -489,20 +493,6 @@ function actualizarTodo() {
     avisarEstadoGrupo(estadoParaGrupo(dueno));
     // La mascota invocada publica el suyo (su entrada del grupo y su estado para el máster)
     avisarEstadoMascota(datosMascotaParaSala());
-}
-
-/* Modo lectura del máster: bajo las características, las habilidades del Underworld del jugador y sus estadísticas
-   con y sin ellas (también si las tiene rellenadas sin habilitar). Solo se regenera si cambia */
-let htmlUwLecturaPintado = null;
-function pintarUnderworldLectura() {
-    const bloque = document.getElementById("bloqueUnderworldLectura");
-    if (!bloque) return;
-    const html = lectura ? htmlUnderworldLectura(personaje) : "";
-    bloque.hidden = !html;
-    if (html !== htmlUwLecturaPintado) {
-        htmlUwLecturaPintado = html;
-        bloque.innerHTML = html;
-    }
 }
 
 /* Vida, PA, nivel, estados... de un personaje para el grupo y el máster (avisarEstadoGrupo) */
@@ -1533,6 +1523,8 @@ const PERMITIDOS_LECTURA = [
     ".navegador-paginas", "#listaArtesPasivas", "#btnSoloModsPropios",
     // Compendio de objetos: añadir los objetos del jugador no cambia su ficha (dar y editar salen desactivados)
     "#modalCompendioObjetos", ".btn-al-compendio", "#btnAbrirCompendioObjetos",
+    // Añadir sus artes al catálogo de la sala (botonAlCatalogo)
+    ".btn-al-catalogo",
     // Trueque y botín de uno de los personajes del máster que no es la ficha que mira (interfazTrueque.js, pintarBotin)
     "#modalTrueque", "#modalBotin.botin-otro",
     // Abrir el cinturón desde su tarjeta solo para mirarlo (sus botones siguen bloqueados)
@@ -1547,7 +1539,8 @@ const PERMITIDOS_LECTURA = [
 ].join(", ");
 /* Opciones de los menús de la silueta que cambian algo (las demás solo abren ventanas para mirar) */
 const OPCIONES_BLOQUEADAS_LECTURA = new Set([
-    "cargar", "guardar", "nueva", "guardarNube", "cargarNube", "anadirAmigo", "crearGrupo", "invitarGrupo", "salirGrupo", "trueque"
+    "cargar", "guardar", "nueva", "guardarNube", "cargarNube", "anadirAmigo", "crearGrupo", "invitarGrupo", "salirGrupo", "trueque",
+    "exportarMaster", "importarMaster"
 ]);
 
 let ultimoAvisoLectura = 0;
@@ -1584,7 +1577,8 @@ for (const tipo of ["pointerdown", "mousedown", "touchstart", "dblclick"]) {
 /* Desactiva los campos (los que ya lo estaban se quedan así al salir) */
 function aplicarBloqueoLectura() {
     document.querySelectorAll("input, select, textarea, [contenteditable='true']").forEach(campo => {
-        if (campo.closest("#hudMaster, #panelDebug, #modalCompendioObjetos, #modalTrueque, .navegador-paginas, .ventana-master")) return;
+        // #nombre es de solo lectura y al pulsarlo abre la ficha resumida (desactivado no recibe el clic)
+        if (campo.closest("#nombre, #hudMaster, #panelDebug, #modalCompendioObjetos, #modalTrueque, .navegador-paginas, .ventana-master")) return;
         if (campo.isContentEditable) {
             campo.dataset.bloqueoLectura = "editable";
             campo.contentEditable = "false";
@@ -2226,6 +2220,37 @@ btnSoloModsPropios.addEventListener("click", () => {
     actualizarModificadores();
 });
 
+/* Resistencias en % (resp_<tipo>): la física y la de cada elemento */
+const ATRIBUTOS_RESISTENCIA_PCT = [
+    ["resp_fisico", "Reducción de daño físico (%)"],
+    ...ELEMENTOS.map(elemento => [`resp_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()} (%)`])
+];
+
+/* Ventaja (ventaja_<objetivo>, niveles) y crítico fácil (critFacil_<objetivo>) en tiradas (PJ.getModoTirada).
+   Objetivos: habilidades, características, "ataque" (todos los ataques) y "arma_<tipo>" */
+const OBJETIVOS_TIRADA_HABILIDAD = [["atletismo", "Atletismo"], ["combate", "Combate"], ["percepcion", "Percepción"],
+    ["subterfugio", "Sigilo"], ["comunicacion", "Carisma"], ["cultura", "Cultura"], ["profesion", "Profesión"]];
+const OBJETIVOS_TIRADA_CARACTERISTICA = [["fortaleza", "Fortaleza"], ["reflejos", "Reflejos"], ["voluntad", "Voluntad"],
+    ["inteligencia", "Inteligencia"]];
+const OBJETIVOS_TIRADA_ARMA = [["ataque", "Todos los ataques"],
+    ...Object.entries(ARMAS).filter(([, arma]) => !arma.escudo).map(([tipo, arma]) => [`arma_${tipo}`, arma.etiqueta]),
+    ["arma_puno", "Puñetazo"], ["arma_patada", "Patada"], ["arma_arrojadiza", "Arrojadiza"]];
+const atributosTirada = (prefijo, etiqueta, objetivos) =>
+    objetivos.map(([objetivo, nombre]) => [`${prefijo}_${objetivo}`, `${etiqueta}: ${nombre.toLowerCase()}`]);
+// Grupos plegados en la rejilla (crearRejilla: acordeón cerrado salvo que tenga la opción elegida)
+const PLEGADO = { plegado: true };
+const OBJETIVOS_TIRADA = [...OBJETIVOS_TIRADA_HABILIDAD, ...OBJETIVOS_TIRADA_CARACTERISTICA, ...OBJETIVOS_TIRADA_ARMA];
+const GRUPOS_VENTAJA = [
+    ["Ventaja", atributosTirada("ventaja", "Ventaja", OBJETIVOS_TIRADA), PLEGADO],
+    ["Crítico fácil", atributosTirada("critFacil", "Crítico fácil", OBJETIVOS_TIRADA), PLEGADO]
+];
+// Los NPC no tienen habilidades ni características: solo los ataques
+const OBJETIVOS_TIRADA_NPC = OBJETIVOS_TIRADA_ARMA.filter(([o]) => !["arma_puno", "arma_patada"].includes(o));
+const GRUPOS_VENTAJA_NPC = [
+    ["Ventaja", atributosTirada("ventaja", "Ventaja", OBJETIVOS_TIRADA_NPC), PLEGADO],
+    ["Crítico fácil", atributosTirada("critFacil", "Crítico fácil", OBJETIVOS_TIRADA_NPC), PLEGADO]
+];
+
 /* Atributos que se pueden modificar (valor = nombre que usa PJ.getModificador) */
 const GRUPOS_ATRIBUTOS = [
     ["Habilidades", [
@@ -2244,7 +2269,10 @@ const GRUPOS_ATRIBUTOS = [
         ["regeneracion", "Regeneración (PV/turno)"], ["inventario", "Huecos de inventario"]
     ]],
     // Se suman a la armadura elemental (PJ.getResistencia)
-    ["Resistencias", ELEMENTOS.map(elemento => [`res_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()}`])]
+    ["Resistencias", ELEMENTOS.map(elemento => [`res_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()}`]), PLEGADO],
+    // En %, después de la fija o de la armadura (PJ.getResistenciaPct, aplicarDanno)
+    ["Resistencias en %", ATRIBUTOS_RESISTENCIA_PCT, PLEGADO],
+    ...GRUPOS_VENTAJA
 ];
 
 /* NPC: solo sus valores de combate (no tiene características ni habilidades). "Daño" se suma a sus armas. */
@@ -2258,9 +2286,11 @@ const GRUPOS_ATRIBUTOS_NPC = [
         ["perspicacia", "Perspicacia"], ["percepcionPasiva", "Percepción pasiva"],
         ["regeneracion", "Regeneración (PV/turno)"]
     ]],
-    ["Resistencias", ELEMENTOS.map(elemento => [`res_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()}`])],
+    ["Resistencias", ELEMENTOS.map(elemento => [`res_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()}`]), PLEGADO],
+    ["Resistencias en %", ATRIBUTOS_RESISTENCIA_PCT, PLEGADO],
     // Multiplicadores del daño de cada elemento (se suman a los de la armadura, PJ.getDebilidad)
-    ["Debilidades", ELEMENTOS.map(elemento => [`deb_${elemento}`, `Debilidad a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()} (×)`])]
+    ["Debilidades", ELEMENTOS.map(elemento => [`deb_${elemento}`, `Debilidad a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()} (×)`]), PLEGADO],
+    ...GRUPOS_VENTAJA_NPC
 ];
 const gruposAtributos = () => personaje.esNpc ? GRUPOS_ATRIBUTOS_NPC : GRUPOS_ATRIBUTOS;
 
@@ -2269,8 +2299,9 @@ function opcionesAtributo(seleccionado) {
     const conocido = grupos.some(([, atributos]) => atributos.some(([valor]) => valor === seleccionado));
     // Un atributo que ya no está en la lista (fichas antiguas) se conserva para no perderlo
     const desconocido = !conocido ? `<option selected value="${seleccionado ?? ""}">(${seleccionado || "sin atributo"})</option>` : "";
-    return desconocido + grupos.map(([grupo, atributos]) =>
-        `<optgroup label="${grupo}">${atributos.map(([valor, etiqueta]) =>
+    // Los poco usados (resistencias, debilidades, ventaja, crítico fácil) salen plegados en la rejilla (crearRejilla)
+    return desconocido + grupos.map(([grupo, atributos, opciones]) =>
+        `<optgroup label="${grupo}"${opciones?.plegado ? " data-plegado" : ""}>${atributos.map(([valor, etiqueta]) =>
             `<option ${valor === seleccionado ? "selected" : ""} value="${valor}">${etiqueta}</option>`).join("")}</optgroup>`
     ).join("");
 }
@@ -2366,8 +2397,14 @@ const ICONOS_ATRIBUTO = {
     aguante: "aguante", vidaMax: "regeneracion", arte: "artes", espacios: "artesSinEquipar", perspicacia: "perspicacia",
     percepcionPasiva: "percepcion", regeneracion: "regeneracion", inventario: "inventario", acierto: "espada"
 };
-const iconoAtributo = (atributo) => ICONOS_ATRIBUTO[atributo]
-    ?? TIPOS_DANNO[String(atributo).replace(/^(res|deb)_/, "")]?.icono ?? "ajustes";
+// Ventaja y crítico fácil: el icono de su objetivo (la habilidad, el arma; "combate" para todos los ataques)
+const ICONOS_OBJETIVO_TIRADA = { ataque: "combate", fortaleza: "aguante", reflejos: "iniciativa", voluntad: "perspicacia",
+    inteligencia: "magia", otros: "otros" };
+function iconoAtributo(atributo) {
+    const tirada = String(atributo).match(/^(?:ventaja|critFacil)_(?:arma_)?(.+)$/);
+    if (tirada) return ICONOS_OBJETIVO_TIRADA[tirada[1]] ?? ICONOS_ATRIBUTO[tirada[1]] ?? tirada[1];
+    return ICONOS_ATRIBUTO[atributo] ?? TIPOS_DANNO[String(atributo).replace(/^(resp|res|deb)_/, "")]?.icono ?? "ajustes";
+}
 const etiquetaAtributo = (atributo) => gruposAtributos().flatMap(([, lista]) => lista).find(([valor]) => valor === atributo)?.[1]
     ?? ETIQUETAS_ATRIBUTO[atributo] ?? atributo;
 
@@ -3426,9 +3463,10 @@ function usarEquipo(propEquipo) {
         dispararArma(propEquipo, `Disparo con ${arma.etiqueta.toLowerCase()} · ${arma.manos === 2 ? "Dos manos" : etiquetaMano(propEquipo)}`);
         return;
     }
+    const contexto = contextoAtaque(item.tipo);
     usarItemEquipo(item, partesDeManoEquipo(propEquipo),
         `Ataque con ${arma.etiqueta.toLowerCase()} · ${arma.manos === 2 ? "Dos manos" : etiquetaMano(propEquipo)}`,
-        () => prepararAtaque(personaje, propEquipo, obtenerConfiguracionTirada().modos));
+        () => prepararAtaque(personaje, propEquipo, obtenerConfiguracionTirada(contexto).modos), contexto);
 }
 
 /* Puñetazo y patada (05-combate-y-estados.md §1.1): para todos los personajes, no los NPC */
@@ -3440,7 +3478,7 @@ const MANOS_PUNO = ["manoIzquierda", "manoDerecha"];
 /* Tirada y daño de un ataque sin arma, gastando esas acciones (la embriaguez puede hacerlo fallar). Un puñetazo suelta
    toda la energía de Sacro de su mano (golpeConEnergia), que se pierde aunque falle */
 function atacarSinArma(tipo, partes, subtitulo, mano = null) {
-    const { criticoFacil, modos } = obtenerConfiguracionTirada();
+    const { criticoFacil, modos } = obtenerConfiguracionTirada(contextoAtaque(tipo));
     const ataque = prepararAtaqueSinArma(personaje, tipo, modos);
     if (!ataque) return;
     const { resultado: atacado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, tipo === "patada" ? "Dar una patada" : "Dar un puñetazo"));
@@ -3574,12 +3612,13 @@ function usarEquipoParte(id) {
         dispararArma(`parte:${id}`, `Disparo con ${parte.nombre.toLowerCase()}`);
         return;
     }
+    const contexto = contextoAtaque(item.tipo);
     usarItemEquipo(item, partesDeEquipoNpc(personaje, id), `Ataque con ${parte.nombre.toLowerCase()}`,
-        () => prepararAtaqueNpc(personaje, item, obtenerConfiguracionTirada().modos));
+        () => prepararAtaqueNpc(personaje, item, obtenerConfiguracionTirada(contexto).modos), contexto);
 }
 
 /* Usa un escudo (lo activa o lo guarda) o ataca con un arma, gastando esas acciones */
-function usarItemEquipo(item, partes, subtitulo, preparar) {
+function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) {
     const arma = ARMAS[item?.tipo];
     if (!arma) return;
     const nombre = item.nombre?.trim() || arma.etiqueta;
@@ -3589,8 +3628,8 @@ function usarItemEquipo(item, partes, subtitulo, preparar) {
         if (item.enUso) {
             item.enUso = false;
         } else {
-            const inhabilitado = motivoEscudoInhabilitado(personaje, item);
-            if (inhabilitado) return mostrarPopupInfo("No se puede", [escaparHtml(`${inhabilitado} No se puede levantar.`)]);
+            const inhabilitado = motivoEscudoInhabilitado(personaje, item, "levantar");
+            if (inhabilitado) return mostrarPopupInfo("No se puede", [escaparHtml(inhabilitado)]);
             const { resultado: usado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Usar ${nombre}`));
             if (!usado) { actualizarTodo(); return; } // borracho: la acción se ha gastado igual
             item.enUso = true;
@@ -3600,7 +3639,7 @@ function usarItemEquipo(item, partes, subtitulo, preparar) {
         return;
     }
 
-    const { criticoFacil } = obtenerConfiguracionTirada();
+    const { criticoFacil } = obtenerConfiguracionTirada(contexto);
     const ataque = preparar();
     if (!ataque) return;
     const { resultado: atacado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Atacar con ${nombre}`));
@@ -3636,7 +3675,7 @@ function dispararArma(ranura, subtitulo) {
         return;
     }
     const nombre = nombreArmaFuego(item);
-    const { modos, criticoFacil } = obtenerConfiguracionTirada();
+    const { modos, criticoFacil } = obtenerConfiguracionTirada(contextoAtaque(item.tipo));
     if (!prepararDisparo(personaje, item, modos)) return;
     const { resultado: disparado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partesDeArmaFuego(personaje, ranura), `Disparar ${nombre}`));
     if (!disparado) { actualizarTodo(); return; } // borracho: la acción se ha gastado igual, pero no sale ninguna bala
@@ -3676,7 +3715,7 @@ function lanzarEquipo(propEquipo) {
         return;
     }
     const nombre = item.nombre?.trim() || arma.etiqueta;
-    const { modos, criticoFacil } = obtenerConfiguracionTirada();
+    const { modos, criticoFacil } = obtenerConfiguracionTirada(contextoAtaque(item.tipo));
     const ataque = prepararAtaque(personaje, propEquipo, modos);
     if (!ataque) return;
     const partes = partesDeMano(propEquipo, arma.manos === 2);
@@ -3834,8 +3873,8 @@ function pintarBotonUsar(boton, item, partes) {
         titulo = disparos
             ? `Disparar ${nombre} (${disparos} disparo${disparos === 1 ? "" : "s"}; daño ${Number(item.danno) || 0} + ${bala ?? "la bala"})`
             : `${nombre}: cargador vacío, recarga el arma`;
-    } else if (arma.escudo && motivoEscudoInhabilitado(personaje, item)) {
-        titulo = `${nombre}: escudo inhabilitado, no se puede levantar`;
+    } else if (arma.escudo && !item.enUso && motivoEscudoInhabilitado(personaje, item, "levantar")) {
+        titulo = `${nombre}: ${motivoEscudoInhabilitado(personaje, item, "levantar")}`;
     } else if (arma.escudo) {
         titulo = item.enUso
             ? `${nombre} en uso: +${item.defensa || 0} de defensa hasta tu siguiente turno. Clic para guardarlo.`
@@ -3853,7 +3892,9 @@ function pintarBotonUsar(boton, item, partes) {
     // Arma de fuego sin balas: desactivado, con el motivo en el título
     // Escudo inhabilitado: desactivado (salvo para bajarlo si sigue levantado)
     boton.disabled = (Boolean(arma.fuego) && !disparosPosibles(personaje, item))
-        || (!item.enUso && Boolean(motivoEscudoInhabilitado(personaje, item)));
+        || (!item.enUso && Boolean(motivoEscudoInhabilitado(personaje, item, "levantar")))
+        // Levantado e inhabilitado: no se puede guardar
+        || (item.enUso && Boolean(motivoEscudoInhabilitado(personaje, item, "guardar")));
     boton.classList.toggle("en-uso", Boolean(arma.escudo && item.enUso));
     boton.classList.toggle("sin-accion", !(arma.escudo && item.enUso) && !puedeGastarVarias(personaje, partes));
 }
@@ -4734,19 +4775,32 @@ const MAPEO_HABILIDADES_CARACTERISTICAS = {
 /**
  * Configuración común de las tiradas.
  * - modoTirada: lo elegido en el panel (0 desventaja, 1 normal, 2 ventaja).
- * - modos: todas las fuentes de ventaja/desventaja que afectan al personaje (el panel y, si está
- *   aturdido, una desventaja). Cada tirada las pasa a combinarModos junto con las suyas (armadura, arma...).
- * - caracteristica: la de la tirada; con Voluntad y Soñar despierto, una ventaja más.
+ * - modos: todas las fuentes de ventaja/desventaja que afectan al personaje (el panel, aturdido, Soñar despierto y
+ *   los modificadores ventaja_<objetivo>). Cada tirada las pasa a combinarModos junto con las suyas (armadura, arma...).
+ * - contexto: { habilidad, caracteristica, arma, ataque } de la tirada (o solo la característica, como texto), para
+ *   los modificadores de ventaja y crítico fácil (PJ.getModoTirada); con Voluntad y Soñar despierto, una ventaja más.
  */
-function obtenerConfiguracionTirada(caracteristica = null, pj = personaje) {
+function obtenerConfiguracionTirada(contexto = {}, pj = personaje) {
+    if (typeof contexto === "string" || contexto === null) contexto = { caracteristica: contexto };
     const radioSeleccionado = document.querySelector('input[name="modoTiradaRadio"]:checked');
     const modoTirada = radioSeleccionado ? Number(radioSeleccionado.value) : 1;
     const checkCritico = document.getElementById('checkCriticoFacil');
-    const criticoFacil = checkCritico ? checkCritico.checked : false;
-    const modos = [modoTirada];
+    const deModificadores = pj.getModoTirada(contexto);
+    const criticoFacil = Boolean(checkCritico?.checked) || deModificadores.criticoFacil;
+    const modos = [modoTirada, ...deModificadores.modos];
     if (estaActivo(pj, "aturdido")) modos.push(0); // Aturdido: tira con desventaja
-    if (caracteristica === "voluntad" && estaActivo(pj, "sonarDespierto")) modos.push(2); // Soñar despierto: ventaja
+    if (contexto.caracteristica === "voluntad" && estaActivo(pj, "sonarDespierto")) modos.push(2); // Soñar despierto: ventaja
     return { modoTirada, modos, criticoFacil };
+}
+
+/* Contexto de una tirada de ataque con un arma de tipo `tipo` (también "puno", "patada", "arrojadiza") para los
+   modificadores de ventaja y crítico fácil (obtenerConfiguracionTirada) */
+function contextoAtaque(tipo, pj = personaje) {
+    if (pj.esNpc) return { arma: tipo, ataque: true };
+    if (ARMAS[tipo]?.fuego) return { arma: tipo, ataque: true, habilidad: "percepcion", caracteristica: "inteligencia" };
+    const caracteristica = tipo === "arrojadiza" ? "reflejos"
+        : caracteristicaArma(pj, ["puno", "patada"].includes(tipo) ? "otros" : tipo).clave;
+    return { arma: tipo, ataque: true, habilidad: pj.getHabilidadAtaque(), caracteristica };
 }
 
 /** Modo y bonificador finales de una tirada ordinaria (habilidad o característica). */
@@ -4774,7 +4828,7 @@ function inicializarTiradasHabilidades() {
 
         const dispararTirada = () => {
             if (fallaPorEmbriaguez(`Tirada de ${nombreAccion}`)) return;
-            const { modos, criticoFacil } = obtenerConfiguracionTirada(caractClave);
+            const { modos, criticoFacil } = obtenerConfiguracionTirada({ habilidad: habilidadId, caracteristica: caractClave });
             // Valor efectivo: incluye modificadores y penalización de armadura (sin bajar de 0)
             const valorHab = Math.max(0, Number(personaje.getGenerico(habilidadId)) || 0);
             const valorCaract = caractClave ? (Number(personaje[caractClave]) || 0) : 0;
@@ -4980,7 +5034,7 @@ function inicializarTurno() {
         if (fallaPorEmbriaguez("Entrar en sigilo", "sigilo")) return;
 
         // El dado depende de la armadura; el modo elegido en el panel cuenta como otra fuente
-        const { modos, criticoFacil } = obtenerConfiguracionTirada();
+        const { modos, criticoFacil } = obtenerConfiguracionTirada({ habilidad: "subterfugio", caracteristica: "reflejos" });
         const { modo, bonificador } = combinarModos(modoArmadura, ...modos);
         const resultado = ejecutarTirada({
             nombreAccion: "Entrar en sigilo",
@@ -5350,17 +5404,19 @@ function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, obje
     }
     // Poción aplicada al arma o efecto de la arrojadiza: veneno, daño elemental, PV...
     let efecto = golpe.efecto && typeof golpe.efecto === "object" ? golpe.efecto : null;
-    // Para dar, el ataque tiene que igualar o superar la Defensa (con escudos en uso). Si el golpe inhabilita el
-    // escudo (levantado y la tirada llega a la Defensa sin él), el escudo cae y cuenta la Defensa sin escudo
-    const defensa = inhabilitaEscudo(personaje, efecto, tirada) ? defensaSinEscudo(personaje) : Number(personaje.defensa) || 0;
-    if (tirada !== null && tirada < defensa
+    // Para dar, el ataque tiene que igualar o superar la Defensa (con escudos en uso). Si trae Escudo inhabilitado y
+    // solo llega a la Defensa sin escudo, el escudo lo para: no hace daño, pero el escudo recibe el estado
+    const defensa = Number(personaje.defensa) || 0;
+    const soloEscudo = !soloCura && soloInhabilitaEscudo(personaje, efecto, tirada);
+    if (!soloEscudo && tirada !== null && tirada < defensa
         && !confirm(`La tirada de ${autor} (${tirada}) no llega a tu Defensa (${defensa}): este golpe no debería darte.\n\n¿Recibirlo igualmente?`)) {
         return false;
     }
     const cantidad = (valor) => Math.max(0, Math.floor(Number(valor) || 0));
     const dannos = [];
     if (cantidad(golpe.total) > 0) dannos.push({ tipo: "fisico", cantidad: cantidad(golpe.total) });
-    (Array.isArray(golpe.elemental) ? golpe.elemental : []).forEach(({ tipo, cantidad: valor, ignoraArmadura }) => {
+    // El escudo para el golpe: no entra nada de su daño (solo el estado, en aplicarEfectosPrevios)
+    (soloEscudo ? [] : Array.isArray(golpe.elemental) ? golpe.elemental : []).forEach(({ tipo, cantidad: valor, ignoraArmadura }) => {
         if (ELEMENTOS_DANNO.includes(tipo) && cantidad(valor) > 0) dannos.push({ tipo, cantidad: cantidad(valor) });
         // Magia física (Akva, Metala; Kristala ignora la armadura): un impacto físico aparte (13-sacro.md §4)
         else if (tipo === "fisico" && golpe.magia === true && cantidad(valor) > 0) {
@@ -5369,7 +5425,8 @@ function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, obje
     });
     // Transfusión de sangre (13-sacro.md §9): quien la acepta pierde hasta esos PV (nunca por debajo de 0) y se avisa a
     // quien los recibe. A una pesadilla no se le pueden quitar
-    const transfusion = golpe.transfusion && typeof golpe.transfusion === "object" && golpe.transfusion.para ? golpe.transfusion : null;
+    if (soloEscudo) dannos.length = 0;
+    const transfusion = !soloEscudo && golpe.transfusion && typeof golpe.transfusion === "object" && golpe.transfusion.para ? golpe.transfusion : null;
     if (transfusion && esPesadilla(personaje)) {
         mostrarPopupInfo("No se puede", ["A las pesadillas no se les pueden quitar PV."]);
         return false;
@@ -5383,9 +5440,15 @@ function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, obje
     const opcionesDanno = estaActivo(personaje, "sonarDespierto") && golpeDePesadilla(origen)
         ? { multiplicador: 2, notaMultiplicador: "Soñar despierto: daño de pesadilla ×2" } : {};
     // Rotura de armadura y escudo inhabilitado: antes del daño (el golpe ya usa la armadura rota)
-    const previos = aplicarEfectosPrevios(personaje, efecto, { tirada, ...opcionesDanno });
+    const previos = aplicarEfectosPrevios(personaje, efecto, { soloEscudo, ...opcionesDanno });
     efecto = previos.efecto;
-    const lineas = [...previos.resumen];
+    const lineas = [...(soloEscudo ? [`El escudo para el golpe (tirada ${tirada} contra Defensa ${defensa})`] : []), ...previos.resumen];
+    // Escudo inhabilitado: lo que su potencia supera al escudo (o toda, sin escudo levantado) es daño físico extra
+    if (previos.dannoExtra > 0) {
+        const fisico = dannos.find(d => d.tipo === "fisico" && !d.ignorarArmadura);
+        if (fisico) fisico.cantidad += previos.dannoExtra;
+        else dannos.unshift({ tipo: "fisico", cantidad: previos.dannoExtra });
+    }
     const conCabeceras = dannos.length + (efecto ? 1 : 0) + (previos.resumen.length ? 1 : 0) > 1;
     lineas.push(...dannos.flatMap(({ tipo, cantidad: valor, ignorarArmadura }) => {
         // Arte o efecto que atraviesa armadura: solo el daño físico se la salta (las resistencias elementales cuentan)
@@ -6136,6 +6199,9 @@ async function alPulsarArte(e) {
     if (!boton || boton.disabled || !arte) return;
     reproducir("click");
     switch (boton.dataset.accion) {
+        case "alCatalogo":
+            anadirArteAlCatalogo(arte);
+            return;
         case "usar": {
             // Las artes que no gastan acciones (combo, uso "ninguna"...) no pasan por gastarAccionesOConfirmar:
             // la embriaguez se tira aparte, después de gastar los PA (se pierden, como las acciones de las demás)
@@ -6214,7 +6280,27 @@ function detalleArte(arte) {
     if (elemental) partes.push(elemental);
     const estados = describirEstadosAlAcertar(arte.estadosAlAcertar);
     if (estados) partes.push(`Al acertar: ${estados}`);
+    if (arte.dado) partes.push(`Dado d${arte.dado.caras}`);
     return partes.join(" · ");
+}
+
+/* Resumen de lo que hace una cara del dado de un arte (formulario de artes) */
+function resumenCaraDado(cara) {
+    const partes = [];
+    if (cara.nombre) partes.push(cara.nombre);
+    if (!cara.haceDanno) partes.push("Sin daño físico");
+    else {
+        if (cara.danno > 0) partes.push(`+${cara.danno}`);
+        if (cara.golpes > 0) partes.push(`${cara.golpes} golpe${cara.golpes === 1 ? "" : "s"}`);
+        if (cara.multBonoCaC > 1) partes.push(`CaC ×${cara.multBonoCaC}`);
+        if (cara.atraviesaArmadura) partes.push("Atraviesa");
+    }
+    const elemental = textoElemental(cara.dannoElemental, "+");
+    if (elemental) partes.push(elemental);
+    if (cara.estadosAlAcertar.length) partes.push(`${cara.estadosAlAcertar.length} efecto${cara.estadosAlAcertar.length === 1 ? "" : "s"}`);
+    if (cara.retirar) partes.push("Vuelve a tirar");
+    if (cara.pa > 0) partes.push(`+${cara.pa} PA`);
+    return partes.join(" · ") || "Como el arte";
 }
 
 /* Requisitos con ✓ / ✗; los alternativos van juntos ("Uno de: …") */
@@ -6269,6 +6355,9 @@ function filaArte(arte, indice, { enCatalogo = false, motivoAnadir = null, autor
             + botonObjeto("borrar", "descartar", "Borrar")
             + botonObjeto("equipar", "artes", motivoEquipar || "Equipar", Boolean(motivoEquipar));
     }
+
+    // Modo máster: añadirla al catálogo de la sala (también de la ficha de un jugador en modo lectura)
+    if (MODO_MASTER && !arte.onirica && !enCatalogo) botones = botonAlCatalogo() + botones;
 
     // Equipada, ocupa tantos huecos como ranuras (grid-row: span N en la lista de equipadas)
     const huecos = arte.equipada && !arte.onirica && arte.ranuras > 1 ? ` style="--ranuras:${arte.ranuras}"` : "";
@@ -6554,14 +6643,15 @@ let abrirEditorArteSala = () => {};
 
 const ETIQUETAS_TIPO_REQUISITO = {
     nivel: "Nivel", caracteristica: "Característica", habilidad: "Habilidad",
-    armadura: "Armadura", arma: "Arma", escudo: "Escudo"
+    armadura: "Armadura", arma: "Arma", escudo: "Escudo", profesion: "Profesión"
 };
 /* Tipos que se pueden elegir en cada requisito de equipo */
 const TIPOS_ARMA_ATAQUE = TIPOS_ARMA_CAC; // las artes no usan armas de fuego
 const OPCIONES_TIPOS_REQUISITO = {
     armadura: Object.entries(ETIQUETAS_TIPO_ARMADURA),
     arma: TIPOS_ARMA_ATAQUE.map(tipo => [tipo, ARMAS[tipo].etiqueta]),
-    escudo: TIPOS_ESCUDO.map(tipo => [tipo, ARMAS[tipo].etiqueta])
+    escudo: TIPOS_ESCUDO.map(tipo => [tipo, ARMAS[tipo].etiqueta]),
+    profesion: Object.entries(ETIQUETAS_PROFESION_ARTE)
 };
 const REQUISITO_POR_DEFECTO = {
     nivel: { valor: 16 },
@@ -6569,7 +6659,8 @@ const REQUISITO_POR_DEFECTO = {
     habilidad: { clave: "combate", valor: 10 },
     armadura: { tipos: ["ligera"] },
     arma: { tipos: ["espada"], ambasManos: false },
-    escudo: { tipos: ["escudo"] }
+    escudo: { tipos: ["escudo"] },
+    profesion: { tipos: ["herrero"] }
 };
 
 /* Casillas para elegir varios tipos (armas, armaduras...) */
@@ -6631,6 +6722,96 @@ function inicializarFormularioArte() {
     let mods = [];
     /* Estados que provoca cada golpe al acertar */
     const editorEstados = crearEditorEstadosAlAcertar(campo("detallesEstadosArte"));
+    /* Dado (arte.dado): una ranura desplegable por cara, cada una con su editor de efectos al acertar */
+    const listaCaras = campo("listaCarasDado");
+    let carasDado = [];
+    let editoresCaras = [];
+    const carasLeidas = () => carasDado.map((cara, i) => cargarCaraDado({ ...cara, estadosAlAcertar: editoresCaras[i]?.leer() ?? cara.estadosAlAcertar }));
+    const htmlCaraDado = (cara, i, abierta) => {
+        const sinDanno = cara.haceDanno ? "" : "disabled";
+        const ranura = (icono, etiqueta, control, titulo = "") => `<div class="ranura"${titulo ? ` title="${titulo}"` : ""}>
+                <span class="ranura-icono" data-icono="${icono}"></span><label class="ranura-etiqueta">${etiqueta}</label>${control}</div>`;
+        return `<details class="ranura-desplegable cara-dado" data-index="${i}"${abierta ? " open" : ""}>
+            <summary><span class="ranura-icono" data-icono="dado"></span><span class="ranura-etiqueta">Cara ${i + 1}</span><span class="ranura-resumen">${escaparHtml(resumenCaraDado(cara))}</span></summary>
+            <div class="ranura-cuerpo">
+                ${ranura("editar", "Nombre", `<input type="text" data-cara="nombre" maxlength="60" value="${escaparHtml(cara.nombre)}">`)}
+                <div class="ranura ranura-alta"><span class="ranura-icono" data-icono="diario"></span>
+                    <label class="ranura-etiqueta">Descripción (sale en la notificación)</label>
+                    <textarea data-cara="descripcion" rows="2">${escaparHtml(cara.descripcion)}</textarea></div>
+                <div class="ranuras-dobles ranuras-triples">
+                    ${ranura("fisico", "Hace daño", `<input type="checkbox" data-cara="haceDanno" ${cara.haceDanno ? "checked" : ""}>`, "Sin daño físico, la cara puede hacer daño elemental y efectos al acertar")}
+                    ${ranura("fisico", "Daño extra", `<input type="number" data-cara="danno" min="0" value="${cara.danno}" ${sinDanno}>`, "Se suma al daño del arte")}
+                    ${ranura("espada", "Golpes", `<input type="number" data-cara="golpes" min="0" value="${cara.golpes}" ${sinDanno}>`, "0 = los del arte")}
+                </div>
+                <div class="ranuras-dobles">
+                    ${ranura("fisico", "Bonif. CaC ×", `<input type="number" data-cara="multBonoCaC" min="1" max="${MAX_MULT_BONO_CAC}" value="${cara.multBonoCaC}" ${sinDanno}>`, "Veces que se suma el bonificador CaC (con arma)")}
+                    ${ranura("artes", "PA ganados", `<input type="number" data-cara="pa" min="0" value="${cara.pa}">`, "PA que recupera al salir esta cara")}
+                </div>
+                <div class="ranuras-dobles">
+                    ${ranura("armadura", "Atraviesa armadura", `<input type="checkbox" data-cara="atraviesaArmadura" ${cara.atraviesaArmadura ? "checked" : ""} ${sinDanno}>`)}
+                    ${ranura("dado", "Vuelve a tirar", `<input type="checkbox" data-cara="retirar" ${cara.retirar ? "checked" : ""}>`, `Se tira otra vez el dado (como mucho ${MAX_RETIRADAS_DADO_ARTE} veces seguidas); los PA de esta cara se ganan igual`)}
+                </div>
+                <details class="ranura-desplegable"${ELEMENTOS.some(e => cara.dannoElemental?.[e] > 0) ? " open" : ""}>
+                    <summary><span class="ranura-icono" data-icono="elemental"></span><span class="ranura-etiqueta">Daño elemental</span><span class="ranura-resumen">${escaparHtml(textoElemental(cara.dannoElemental, "+") || "Ninguno")}</span></summary>
+                    <div class="ranura-cuerpo"><div class="valores-elementales">${ELEMENTOS.map(e => campoElemental("dannoElemental", e)).join("")}</div></div>
+                </details>
+                <details class="ranura-desplegable estados-cara">
+                    <summary><span class="ranura-icono" data-icono="veneno"></span><span class="ranura-etiqueta">Efectos al acertar</span><span class="ranura-resumen"></span></summary>
+                    <div class="ranura-cuerpo editor-estados-acertar"></div>
+                </details>
+            </div>
+        </details>`;
+    };
+    const pintarCarasDado = () => {
+        carasDado = carasLeidas();
+        const abiertas = new Set([...listaCaras.querySelectorAll(":scope > .cara-dado[open]")].map(d => Number(d.dataset.index)));
+        listaCaras.innerHTML = carasDado.map((cara, i) => htmlCaraDado(cara, i, abiertas.has(i))).join("");
+        editoresCaras = carasDado.map((cara, i) => {
+            const fila = listaCaras.querySelector(`:scope > .cara-dado[data-index="${i}"]`);
+            fila.querySelectorAll("input[data-elemento]").forEach(input => { input.value = cara.dannoElemental?.[input.dataset.elemento] || 0; });
+            marcarElementalesActivos(fila);
+            const editor = crearEditorEstadosAlAcertar(fila.querySelector(".estados-cara"));
+            editor.rellenar(cara.estadosAlAcertar);
+            return editor;
+        });
+        actualizarCamposDado();
+    };
+    /* Número de caras y si tira dado: la lista se ajusta (sin perder lo escrito en las que quedan) */
+    const actualizarCamposDado = () => {
+        const conDado = campo("arteConDado").checked;
+        campo("arteDadoCaras").disabled = !conDado;
+        listaCaras.hidden = !conDado;
+    };
+    const ajustarCarasDado = () => {
+        const n = Math.min(MAX_CARAS_DADO_ARTE, Math.max(MIN_CARAS_DADO_ARTE, parseInt(campo("arteDadoCaras").value) || MIN_CARAS_DADO_ARTE));
+        carasDado = carasLeidas();
+        while (carasDado.length < n) carasDado.push(caraDadoVacia());
+        carasDado.length = n;
+        editoresCaras = editoresCaras.slice(0, n);
+        pintarCarasDado();
+    };
+    campo("arteDadoCaras").addEventListener("change", ajustarCarasDado);
+    campo("arteConDado").addEventListener("change", actualizarCamposDado);
+    const alCambiarCara = (e) => {
+        const fila = e.target.closest(".cara-dado");
+        const cara = carasDado[Number(fila?.dataset.index)];
+        if (!cara) return;
+        const clave = e.target.dataset.cara;
+        if (e.target.dataset.elemento) {
+            cara.dannoElemental = { ...cara.dannoElemental, [e.target.dataset.elemento]: Math.max(0, parseInt(e.target.value) || 0) };
+            marcarElementalesActivos(fila);
+        } else if (clave) {
+            if (e.target.type === "checkbox") cara[clave] = e.target.checked;
+            else if (e.target.type === "number") cara[clave] = Math.max(0, parseInt(e.target.value) || 0);
+            else cara[clave] = e.target.value;
+        }
+        if (clave === "haceDanno") {
+            fila.querySelectorAll('[data-cara="danno"], [data-cara="golpes"], [data-cara="multBonoCaC"], [data-cara="atraviesaArmadura"]')
+                .forEach(control => { control.disabled = !cara.haceDanno; });
+        }
+    };
+    listaCaras.addEventListener("input", alCambiarCara);
+    listaCaras.addEventListener("change", alCambiarCara);
     /* Arte que se está editando, o null al crear */
     let edicion = null;
     /* Modo efecto de equipo: función que recibe el efecto guardado (sin requisitos, memoria ni uso), o null */
@@ -6643,9 +6824,10 @@ function inicializarFormularioArte() {
     let categoriaTocada = false;
     /* Personaje al que va el arte: el de la ficha, o el borrador del perfil del máster (libre = no gasta
        desbloqueo; alTerminar en lugar de actualizarTodo) */
-    let objetivo = { pj: personaje, libre: false, alTerminar: null };
+    let objetivo = { pj: personaje, libre: false, alTerminar: null, sinCompartir: false };
     const ponerObjetivo = (opciones = {}) => {
-        objetivo = { pj: opciones.pj ?? personaje, libre: Boolean(opciones.libre), alTerminar: opciones.alTerminar ?? null };
+        objetivo = { pj: opciones.pj ?? personaje, libre: Boolean(opciones.libre), alTerminar: opciones.alTerminar ?? null,
+            sinCompartir: Boolean(opciones.sinCompartir) }; // sinCompartir: la vista previa de importar del máster
     };
 
     // Desplegables y casillas fijas
@@ -6702,6 +6884,14 @@ function inicializarFormularioArte() {
         const estadosArte = editorEstados.leer();
         if (estadosArte.length) partesDanno.push(`${estadosArte.length} efecto${estadosArte.length === 1 ? "" : "s"} al acertar`);
         ponerResumen(campo("detallesDannoArte"), partesDanno.join(" · "));
+        const caras = carasLeidas();
+        ponerResumen(campo("detallesDadoArte"), campo("arteConDado").checked ? `d${caras.length}` : "Sin dado");
+        caras.forEach((cara, i) => {
+            const fila = listaCaras.querySelector(`:scope > .cara-dado[data-index="${i}"]`);
+            ponerResumen(fila, resumenCaraDado(cara));
+            ponerResumen(fila?.querySelector(":scope > .ranura-cuerpo > details:not(.estados-cara)"), textoElemental(cara.dannoElemental, "+") || "Ninguno");
+            ponerResumen(fila?.querySelector(".estados-cara"), describirEstadosAlAcertar(cara.estadosAlAcertar) || "Ninguno");
+        });
         const alternativos = requisitos.filter(req => req.alternativo).length;
         ponerResumen(campo("detallesRequisitosArte"), requisitos.length
             ? `${requisitos.length} requisito${requisitos.length === 1 ? "" : "s"}${alternativos ? ` (${alternativos} alternativo${alternativos === 1 ? "" : "s"})` : ""}`
@@ -6853,8 +7043,17 @@ function inicializarFormularioArte() {
         campo("detallesDannoElementalArte").open = ELEMENTOS.some(e => elemental?.[e] > 0);
         editorEstados.rellenar(activa ? datos.estadosAlAcertar : []);
         marcarElementalesActivos(campo("arteDannoElemental"));
+        // Dado: sin él se proponen 4 caras vacías por si se activa
+        const dado = activa ? datos.dado : null;
+        campo("arteConDado").checked = Boolean(dado);
+        carasDado = dado ? structuredClone(dado.efectos) : Array.from({ length: 4 }, caraDadoVacia);
+        editoresCaras = [];
+        campo("arteDadoCaras").value = carasDado.length;
+        listaCaras.innerHTML = "";
+        pintarCarasDado();
+        campo("detallesDadoArte").open = false;
         // Compartir en el catálogo de la sala: solo dentro de una sala
-        campo("filaCompartirArte").hidden = !getEstadoOnline().sala || Boolean(edicionSala);
+        campo("filaCompartirArte").hidden = !getEstadoOnline().sala || Boolean(edicionSala) || objetivo.sinCompartir;
         campo("arteCompartir").checked = false;
         // Si el arte salió de una compartida tuya, al volver a compartirla se propone su categoría actual
         prepararCategoria(edicionSala ?? (arte?.idCatalogo ? artesSala.find(a => a.id === arte.idCatalogo) : null));
@@ -6887,7 +7086,7 @@ function inicializarFormularioArte() {
         }
         // Un requisito de equipo sin ningún tipo marcado no tendría sentido (las oníricas no tienen requisitos)
         if (!modoOnirica && requisitos.some(req => req.tipos && req.tipos.length === 0)) {
-            aviso.textContent = "Marca al menos un tipo en cada requisito de armadura, arma o escudo.";
+            aviso.textContent = "Marca al menos un tipo en cada requisito de armadura, arma, escudo o profesión.";
             return;
         }
         const datos = datosFormulario();
@@ -6925,7 +7124,9 @@ function inicializarFormularioArte() {
             golpes: Math.max(1, numero("arteGolpes")),
             atraviesaArmadura: campo("arteAtraviesaArmadura").checked,
             dannoElemental: Object.fromEntries(ELEMENTOS.map(e => [e, campo(`arteElem_${e}`).value])),
-            estadosAlAcertar: editorEstados.leer()
+            estadosAlAcertar: editorEstados.leer(),
+            // Los efectos de equipo no tiran dado
+            dado: campo("arteConDado").checked && !alGuardarEfecto ? { efectos: carasLeidas() } : null
         };
     };
 
@@ -7069,6 +7270,30 @@ function categoriaEscrita(valor) {
     const categoria = normalizarCategoria(valor);
     if (!categoria || GRUPOS_ARTE[categoria]) return categoria;
     return categoriasCatalogo().find(c => normalizarTexto(c) === normalizarTexto(categoria)) ?? categoria;
+}
+
+/* Modo máster: añadir un arte de una ficha (equipada o sin equipar; también la de un jugador en lectura o el
+   borrador del perfil) al catálogo de la sala. Si ya hay una con ese nombre, pregunta si sustituirla */
+const motivoNoAlCatalogo = () => (getEstadoOnline().sala ? null : "Entra en tu sala para añadir artes a su catálogo.");
+function botonAlCatalogo() {
+    const motivo = motivoNoAlCatalogo();
+    const titulo = motivo || "Añadir al catálogo de la sala";
+    return `<button type="button" class="btn-objeto btn-al-catalogo" data-accion="alCatalogo" title="${escaparHtml(titulo)}"
+        aria-label="${escaparHtml(titulo)}" ${motivo ? "disabled" : ""}>${iconoSao("alCatalogo")}</button>`;
+}
+async function anadirArteAlCatalogo(arte) {
+    const motivo = motivoNoAlCatalogo();
+    if (motivo) return mostrarPopupInfo("No se puede", [escaparHtml(motivo)]);
+    // Copia limpia: sin el id de la ficha, de dónde salió ni si estaba equipada
+    const limpia = cargarArte({ ...structuredClone(arte), id: undefined, idCatalogo: null, equipada: false });
+    const repetida = artesSala.find(a => normalizarTexto(a.arte?.nombre ?? "") === normalizarTexto(limpia.nombre));
+    if (repetida) {
+        const ok = await confirmarSao({ titulo: "Ya está en el catálogo",
+            texto: `Ya hay un arte llamada ${repetida.arte.nombre} en el catálogo de la sala. ¿Sustituirla por esta?` });
+        if (ok) await editarArteSala(repetida, limpia, normalizarCategoria(repetida.categoria) ?? categoriaPorDefecto(limpia));
+        return;
+    }
+    await compartirArte(limpia, artesSala, categoriaPorDefecto(limpia));
 }
 
 function alCambiarArtesSala(lista) {
@@ -7243,6 +7468,11 @@ function inicializarOpciones() {
             { clave: "personaje", etiqueta: "Personaje", icono: "personaje", submenu: opcionesPersonaje },
             { clave: "online", etiqueta: "Online", icono: "online", submenu: opcionesOnline },
             ...(MODO_MASTER ? [{ clave: "historialCreaciones", etiqueta: "Historial de creaciones", icono: "material", submenu: opcionesHistorialCreaciones }] : []),
+            // Importar y exportar compendios, historial, artes de la sala y personajes (interfazPaqueteMaster.js)
+            ...(MODO_MASTER ? [{ clave: "paqueteMaster", etiqueta: "Máster", icono: "compendio", submenu: () => [
+                { clave: "exportarMaster", etiqueta: "Exportar…", icono: "guardar" },
+                { clave: "importarMaster", etiqueta: "Importar…", icono: "cargar" }
+            ] }] : []),
             { clave: "historial", etiqueta: "Historial de avisos", icono: "historial" },
             estaSilenciado()
                 ? { clave: "sonido", etiqueta: "Activar audio", icono: "silencio" }
@@ -7293,6 +7523,17 @@ function inicializarOpciones() {
                     setIdPersonajeNube(null);
                     break;
                 }
+                case "exportarMaster":
+                    reproducir("click");
+                    menu.cerrar({ sonido: false });
+                    abrirExportarMaster();
+                    break;
+                case "importarMaster":
+                    // El selector de fichero tiene que abrirse dentro del clic
+                    reproducir("click");
+                    menu.cerrar({ sonido: false });
+                    elegirFicheroMaster();
+                    break;
                 case "verHistorialCreaciones":
                 case "exportarHistorialCreaciones":
                     reproducir("click");
@@ -8036,7 +8277,7 @@ function aplicarBloqueoMascota() {
 
 /* HTML de la ficha resumida. Todo el texto se escapa: puede venir de otro jugador.
    perfil: es la tuya (Social → Perfil): la profesión se puede cambiar y se ven amigos, sala y grupo. */
-function htmlFichaResumen(resumen, { perfil = false } = {}) {
+function htmlFichaResumen(resumen, { perfil = false, underworldMaster = false } = {}) {
     const e = escaparHtml;
     const plegable = (titulo, detalle, cuerpo) => cuerpo
         ? `<details class="resumen-plegable"><summary><b>${e(titulo)}</b>${detalle ? ` <small>${e(detalle)}</small>` : ""}</summary>${cuerpo}</details>`
@@ -8131,11 +8372,23 @@ function htmlFichaResumen(resumen, { perfil = false } = {}) {
     return `
         ${tarjeta}
         ${editable}
+        ${underworldMaster ? htmlUwMaster() : ""}
         ${resumen.comportamiento ? bloque("diario", "Comportamiento en combate", "", `<p class="resumen-comportamiento">${e(resumen.comportamiento)}</p>`, true) : ""}
         ${bloque("percepcion", "Habilidades", "", `<div class="resumen-rejilla">${habilidades}</div>`, true)}
         ${bloque("escudo", "Valores de combate", "", `<div class="resumen-rejilla">${combate}</div>`, true)}
         ${bloque("artes", "Artes equipadas", cuantos(resumen.artes.length, "arte", "artes"), artes || `<p class="lista-vacia">Ninguna.</p>`, false)}
         ${bloque("armadura", "Equipamiento", cuantos(resumen.equipo.length, "pieza", "piezas"), equipo || `<p class="lista-vacia">Nada equipado.</p>`, false)}`;
+}
+
+/* Ficha resumida de un jugador en modo lectura, solo para el máster: habilitadas o no, características y
+   habilidades del Underworld (htmlUnderworldLectura de interfazMaster.js). "" si no es del Underworld */
+function htmlUwMaster() {
+    const cuerpo = htmlUnderworldLectura(personaje);
+    if (!cuerpo) return "";
+    return `<details class="ranura-desplegable" open>
+            <summary><span class="ranura-icono" data-icono="onirica"></span><span class="ranura-etiqueta">Underworld</span><span class="ranura-resumen">${personaje.underworldHabilitado ? "Habilitadas" : "Deshabilitadas"}</span></summary>
+            <div class="ranura-cuerpo">${cuerpo}</div>
+        </details>`;
 }
 
 /* Perfil: habilidades del Underworld (solo con Underworld; no van en la ficha resumida). Interruptor para
@@ -8896,7 +9149,7 @@ const SUBTITULOS_USO_COMPARTIDO = {
 
 /* Tirada de un arma arrojadiza: dado medio + Reflejos + Combate (o Sigilo) */
 function lanzar(objeto, mano) {
-    const { modos, criticoFacil } = obtenerConfiguracionTirada();
+    const { modos, criticoFacil } = obtenerConfiguracionTirada(contextoAtaque("arrojadiza"));
     const tirada = prepararLanzamiento(personaje, objeto, modos);
     ejecutarTirada({
         nombreAccion: tirada.nombre,
@@ -9618,6 +9871,11 @@ function inicializarDebug() {
         personaje, ejecutar: () => ejecutarDebug(personaje), crearPersonajePrueba, validarFicha,
         // Rotura de armadura, escudo inhabilitado y Soñar despierto (lista de fallos; vacía si todo va bien)
         comprobarEfectosNuevos,
+        // Resistencias en %, modificadores de ventaja / crítico fácil y artes con dado (listas de fallos)
+        comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte,
+        // Recibir un golpe como desde un pop-up, p. ej. fichaDebug.recibirGolpe({ total: 5, efecto: { nombre: "X", estados:
+        // [{ clave: "escudoInhabilitado", valor: 6, turnos: 3 }] } }, { tirada: 14 })
+        recibirGolpe: (golpe, opciones = {}) => recibirGolpe({ total: 0, elemental: [], ...golpe }, { autor: "Prueba", titulo: "Prueba", ...opciones }),
         // Repinta la ficha tras cambiar fichaDebug.personaje a mano
         actualizar: () => actualizarTodo(),
         // Compendio de NPC: fichaDebug.compendio.info(), y páginas más pequeñas para ver cómo se reparten,
@@ -9834,6 +10092,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Creación de objetos por profesión (interfazCreacion.js): el jugador pide, el máster crea y envía
     inicializarCreacion({
         esMaster: MODO_MASTER,
+        importarConVistaPrevia,
         personaje: () => personaje,
         enLectura: () => Boolean(lectura),
         aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
@@ -9850,7 +10109,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // crea, que en modo máster puede no ser el de la ficha) deciden la ventaja de Soñar despierto
         tirar: ({ caracteristica = null, pj = personaje, ...opciones }) => {
             if (fallaPorEmbriaguez(opciones.nombreAccion)) return null;
-            const { modos, criticoFacil } = obtenerConfiguracionTirada(caracteristica, pj);
+            const { modos, criticoFacil } = obtenerConfiguracionTirada({ caracteristica, habilidad: "profesion" }, pj);
             return ejecutarTirada({ ...opciones, criticoFacil, ...resolverModoTirada(modos) });
         }
     });
@@ -9859,6 +10118,7 @@ document.addEventListener("DOMContentLoaded", () => {
     {
         inicializarCompendioObjetos({
             esMaster: MODO_MASTER,
+            importarConVistaPrevia,
             crearVentanaHija,
             personaje: () => personaje,
             enLectura: () => Boolean(lectura),
@@ -9876,9 +10136,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 || Math.min(compendioObjetos.PISO_MAXIMO, Math.max(1, Math.ceil((Number(personaje.nivel) || 1) / 15)))
         });
     }
+    // Importar y exportar del máster con vista previa (interfazPaqueteMaster.js): también los botones de importar de los
+    // compendios y del historial
+    if (MODO_MASTER) {
+        inicializarPaqueteMaster({
+            artesSala: () => artesSala,
+            puedeArtes: () => (!getEstadoOnline().sala ? "Entra en tu sala para importar o exportar las artes de su catálogo."
+                : !soyMasterDeSala() ? "Solo el máster de la sala puede cambiar su catálogo de artes." : null),
+            aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
+            crearVentanaHija,
+            abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
+            abrirEditorArte: (...args) => abrirEditorArte(...args),
+            abrirPerfilImportando,
+            guardarArtes: guardarArtesSalaLote,
+            trasImportar: { npc: trasImportarNpc, objetos: trasImportarObjetos, recetas: trasImportarRecetas, personajes: trasImportarPersonajes }
+        });
+    }
     // Modo máster: sus personajes guardados en local, la cabecera y su perfil (interfazMaster.js)
     if (MODO_MASTER) {
         inicializarMaster({
+            importarConVistaPrevia,
             personaje: () => personaje,
             abrirFicha: abrirFichaMaster,
             comprobarCambios,
@@ -9899,6 +10176,8 @@ document.addEventListener("DOMContentLoaded", () => {
             abrirEditorArte: (...args) => abrirEditorArte(...args),
             abrirEditorOnirica: (...args) => abrirEditorOnirica(...args),
             abrirCatalogo: (...args) => abrirCatalogoEn(...args),
+            // Añadir un arte del perfil al catálogo de la sala
+            botonAlCatalogo, anadirArteAlCatalogo,
             // Turno de sus personajes (el del máster y los que empiezan a la vez)
             turnoDe,
             // Uno suyo empieza a la vez: se apunta y se anuncia a la sala (avisarTurno)

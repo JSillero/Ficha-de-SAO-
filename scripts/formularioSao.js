@@ -143,14 +143,23 @@ export function crearFichas(select, { icono = () => null, grande = false } = {})
 
 /* Rejilla (muchas opciones) _________________________________________________________ */
 
+/* Texto para buscar: sin tildes ni mayúsculas */
+const normalizarBusqueda = (texto) => String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+
+/* Con más opciones visibles que esto, la rejilla lleva buscador */
+const OPCIONES_PARA_BUSCADOR = 20;
+
 /**
  * La opción elegida de un select (que queda oculto) en un botón; al pulsarlo se despliega una rejilla con todas,
  * agrupadas por los <optgroup>. icono(valor) da la clave del icono o null (entonces la opción va como ficha de
  * texto). El panel se pone después de `despuesDe` (por defecto, la ranura o fila que contiene el select).
  * opciones.alCambiarIcono(clave): para que la ranura cambie su icono por el de la opción elegida.
+ * Un <optgroup data-plegado> sale como acordeón cerrado (abierto si tiene la opción elegida o coincidencias al buscar).
+ * Con más de OPCIONES_PARA_BUSCADOR opciones (o buscador: true) lleva un buscador arriba que filtra por el texto de la
+ * opción y el nombre de su grupo; Intro elige la primera que queda.
  * Devuelve sincronizar().
  */
-export function crearRejilla(select, { icono = () => null, despuesDe = null, alCambiarIcono = null } = {}) {
+export function crearRejilla(select, { icono = () => null, despuesDe = null, alCambiarIcono = null, buscador = null } = {}) {
     select.classList.add("select-vestido");
     const boton = document.createElement("button");
     boton.type = "button";
@@ -162,6 +171,18 @@ export function crearRejilla(select, { icono = () => null, despuesDe = null, alC
     panel.className = "rejilla-panel";
     panel.hidden = true;
     (despuesDe ?? select.closest(".ranura, .mod-equipo, .fila-estado-acertar") ?? boton).after(panel);
+    // Buscador (se crea al abrir si hace falta) y lista, que es lo único que se repinta
+    const campoBuscar = document.createElement("input");
+    campoBuscar.type = "search";
+    campoBuscar.className = "rejilla-buscar";
+    campoBuscar.placeholder = "Buscar…";
+    campoBuscar.setAttribute("aria-label", "Buscar");
+    campoBuscar.autocomplete = "off";
+    const lista = document.createElement("div");
+    lista.className = "rejilla-lista";
+    panel.append(campoBuscar, lista);
+    // Lo que se escribe en el buscador no es un cambio del formulario (borradores, cambios sin guardar...)
+    ["input", "change", "keydown", "keyup"].forEach(tipo => campoBuscar.addEventListener(tipo, (e) => e.stopPropagation()));
 
     const opcionVisible = (op) => !op.hidden && !op.disabled;
     const htmlOpcion = (op) => {
@@ -169,21 +190,36 @@ export function crearRejilla(select, { icono = () => null, despuesDe = null, alC
         return `<button type="button" class="rejilla-opcion${clave ? "" : " sin-icono"}" data-valor="${escaparHtml(op.value)}" title="${escaparHtml(op.textContent)}">
             ${clave ? `<span class="ficha-icono">${iconoSao(clave)}</span>` : ""}<span>${escaparHtml(op.textContent)}</span></button>`;
     };
-    const pintarPanel = () => {
-        const grupos = [...select.children].map(hijo => hijo.tagName === "OPTGROUP"
-            ? { etiqueta: hijo.label, opciones: [...hijo.children].filter(opcionVisible), oculto: hijo.hidden }
+    const grupos = () => {
+        const todos = [...select.children].map(hijo => hijo.tagName === "OPTGROUP"
+            ? { etiqueta: hijo.label, opciones: [...hijo.children].filter(opcionVisible), oculto: hijo.hidden, plegado: hijo.hasAttribute("data-plegado") }
             : { etiqueta: "", opciones: opcionVisible(hijo) ? [hijo] : [] });
         // Las opciones sueltas seguidas van juntas en un mismo grupo sin título
         const unidos = [];
-        grupos.forEach(g => {
+        todos.forEach(g => {
             const ultimo = unidos[unidos.length - 1];
             if (!g.etiqueta && ultimo && !ultimo.etiqueta) ultimo.opciones.push(...g.opciones);
             else unidos.push({ ...g, opciones: [...g.opciones] });
         });
-        panel.innerHTML = unidos.filter(g => g.opciones.length && !g.oculto).map(g => `
-            ${g.etiqueta ? `<div class="rejilla-grupo">${escaparHtml(g.etiqueta)}</div>` : ""}
-            <div class="rejilla-opciones">${g.opciones.map(htmlOpcion).join("")}</div>`).join("");
-        panel.querySelectorAll(".rejilla-opcion").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.valor === select.value)));
+        return unidos.filter(g => g.opciones.length && !g.oculto);
+    };
+    const pintarPanel = () => {
+        const busqueda = normalizarBusqueda(campoBuscar.value);
+        const html = grupos().map(g => {
+            // Al buscar, el nombre del grupo también cuenta ("ventaja" encuentra todas las de Ventaja)
+            const opciones = busqueda && !normalizarBusqueda(g.etiqueta).includes(busqueda)
+                ? g.opciones.filter(op => normalizarBusqueda(op.textContent).includes(busqueda))
+                : g.opciones;
+            if (!opciones.length) return "";
+            const botones = `<div class="rejilla-opciones">${opciones.map(htmlOpcion).join("")}</div>`;
+            if (g.plegado) {
+                const abierto = Boolean(busqueda) || opciones.some(op => op.value === select.value);
+                return `<details class="rejilla-plegable"${abierto ? " open" : ""}><summary>${escaparHtml(g.etiqueta)} <span class="rejilla-cuantas">(${opciones.length})</span></summary>${botones}</details>`;
+            }
+            return `${g.etiqueta ? `<div class="rejilla-grupo">${escaparHtml(g.etiqueta)}</div>` : ""}${botones}`;
+        }).join("");
+        lista.innerHTML = html || `<p class="rejilla-sin-resultados">Sin resultados.</p>`;
+        lista.querySelectorAll(".rejilla-opcion").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.valor === select.value)));
     };
     const sincronizar = () => {
         const elegida = select.selectedOptions[0];
@@ -196,19 +232,34 @@ export function crearRejilla(select, { icono = () => null, despuesDe = null, alC
     const abrir = (si) => {
         panel.hidden = !si;
         boton.setAttribute("aria-expanded", String(si));
-        if (si) pintarPanel();
+        if (!si) return;
+        campoBuscar.value = "";
+        const conBuscador = buscador ?? [...select.options].filter(opcionVisible).length > OPCIONES_PARA_BUSCADOR;
+        campoBuscar.hidden = !conBuscador;
+        pintarPanel();
+        // En móvil no se pone el foco (sacaría el teclado)
+        if (conBuscador && window.matchMedia?.("(pointer: fine)").matches) campoBuscar.focus();
     };
-    boton.addEventListener("click", () => { if (!select.disabled) abrir(panel.hidden); });
-    panel.addEventListener("click", (e) => {
-        const op = e.target.closest(".rejilla-opcion");
-        if (!op) return;
-        if (select.value !== op.dataset.valor) {
-            select.value = op.dataset.valor;
+    const elegir = (valor) => {
+        if (select.value !== valor) {
+            select.value = valor;
             avisar(select);
         }
         abrir(false);
         sincronizar();
         boton.focus();
+    };
+    boton.addEventListener("click", () => { if (!select.disabled) abrir(panel.hidden); });
+    campoBuscar.addEventListener("input", pintarPanel);
+    campoBuscar.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const primera = lista.querySelector(".rejilla-opcion");
+        if (primera) elegir(primera.dataset.valor);
+    });
+    panel.addEventListener("click", (e) => {
+        const op = e.target.closest(".rejilla-opcion");
+        if (op) elegir(op.dataset.valor);
     });
     select.addEventListener("change", sincronizar);
     sincronizar();

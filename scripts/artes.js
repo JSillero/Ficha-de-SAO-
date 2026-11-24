@@ -99,7 +99,7 @@ export const PARTES_USO_ARTE = {
     izquierda: "Brazo izquierdo", derecha: "Brazo derecho", cabeza: "Cabeza", pies: "Piernas", ninguna: "Ninguna"
 };
 
-export const TIPOS_REQUISITO = ["nivel", "caracteristica", "habilidad", "armadura", "arma", "escudo"];
+export const TIPOS_REQUISITO = ["nivel", "caracteristica", "habilidad", "armadura", "arma", "escudo", "profesion"];
 
 export const ETIQUETAS_CARACTERISTICA = {
     fortaleza: "Fortaleza", reflejos: "Reflejos", voluntad: "Voluntad", inteligencia: "Inteligencia", aguante: "Aguante"
@@ -109,6 +109,8 @@ export const ETIQUETAS_HABILIDAD = {
     comunicacion: "Carisma", cultura: "Cultura", profesion: "Profesión", sacro: "Sacro"
 };
 export const ETIQUETAS_ARMADURA = { pesada: "Pesada", media: "Media", ligera: "Ligera", ropa: "Ropa", real: "Real" };
+/* Oficios (tipoProfesion del PJ) para el requisito de profesión; los mismos que PROFESIONES de resumenFicha.js */
+export const ETIQUETAS_PROFESION = { herrero: "Herrero", armero: "Armero", cocinero: "Cocinero", alquimista: "Alquimista" };
 
 /* Carga y normalización ______________________________________________________ */
 
@@ -151,6 +153,11 @@ export function cargarRequisito(datos) {
         case "escudo": {
             const tipos = listaDe(datos.tipos, ["escudo", "gran_escudo"]);
             return tipos.length ? { tipo: "escudo", tipos, alternativo } : null;
+        }
+        case "profesion": {
+            // Oficio del personaje (tipoProfesion): uno de los de la lista
+            const tipos = listaDe(datos.tipos, Object.keys(ETIQUETAS_PROFESION));
+            return tipos.length ? { tipo: "profesion", tipos, alternativo } : null;
         }
         default:
             return null;
@@ -205,11 +212,92 @@ export function cargarArte(datos = {}) {
 
             haceDanno: datos.haceDanno !== false,
             // El daño físico de sus golpes no lo reduce la armadura de quien lo recibe (recibirGolpe)
-            atraviesaArmadura: datos.haceDanno !== false && Boolean(datos.atraviesaArmadura)
+            atraviesaArmadura: datos.haceDanno !== false && Boolean(datos.atraviesaArmadura),
+            // Dado de N caras que se tira al usarla: cada cara cambia lo que hace (arteConCara)
+            dado: cargarDadoArte(datos.dado)
         });
     }
     return arte;
 }
+
+/* Artes con dado ______________________________________________________________
+   arte.dado = { caras, efectos: [cara × caras] } | null. Al usarla se tira 1dN (tirarDadoArte) y la cara que sale se
+   suma al arte (arteConCara): daño extra, golpes, bono CaC multiplicado, atravesar armadura, daño elemental y estados.
+   Una cara puede hacer volver a tirar (retirar) y dar PA. */
+
+export const MIN_CARAS_DADO_ARTE = 2;
+export const MAX_CARAS_DADO_ARTE = 20;
+export const MAX_RETIRADAS_DADO_ARTE = 10; // veces seguidas que se vuelve a tirar como mucho
+export const MAX_MULT_BONO_CAC = 5;
+
+/** Una cara del dado de un arte, normalizada */
+export function cargarCaraDado(datos = {}) {
+    const haceDanno = datos?.haceDanno !== false;
+    return {
+        nombre: texto(datos?.nombre).trim().slice(0, 60),
+        descripcion: texto(datos?.descripcion),
+        haceDanno,
+        danno: entero(datos?.danno), // daño extra (se suma al del arte)
+        golpes: entero(datos?.golpes), // 0 = los del arte
+        multBonoCaC: Math.min(MAX_MULT_BONO_CAC, entero(datos?.multBonoCaC, 1, 1)), // el bono CaC cuenta N veces
+        atraviesaArmadura: haceDanno && Boolean(datos?.atraviesaArmadura),
+        dannoElemental: cargarValoresElementales(datos?.dannoElemental),
+        estadosAlAcertar: cargarEstadosAlAcertar(datos?.estadosAlAcertar),
+        retirar: Boolean(datos?.retirar), // vuelve a tirar el dado
+        pa: entero(datos?.pa) // PA que se ganan al salir
+    };
+}
+
+/** Dado de un arte: null si no tiene (o tiene menos de 2 caras). El número de caras es el de efectos. */
+export function cargarDadoArte(datos) {
+    if (!datos || !Array.isArray(datos.efectos) || datos.efectos.length < MIN_CARAS_DADO_ARTE) return null;
+    const efectos = datos.efectos.slice(0, MAX_CARAS_DADO_ARTE).map(cargarCaraDado);
+    return { caras: efectos.length, efectos };
+}
+
+/** Cara vacía para el formulario (hace lo mismo que el arte) */
+export const caraDadoVacia = () => cargarCaraDado({});
+
+const sumarValoresElementales = (a, b) =>
+    Object.fromEntries(ELEMENTOS.map(elemento => [elemento, (Number(a?.[elemento]) || 0) + (Number(b?.[elemento]) || 0)]));
+
+/** El arte tal como queda con una cara del dado (sin el dado) */
+export function arteConCara(arte, cara) {
+    return {
+        ...arte,
+        dado: null,
+        haceDanno: arte.haceDanno && cara.haceDanno,
+        danno: (Number(arte.danno) || 0) + cara.danno,
+        golpes: cara.golpes || arte.golpes,
+        multBonoCaC: cara.multBonoCaC,
+        atraviesaArmadura: arte.haceDanno && cara.haceDanno && (arte.atraviesaArmadura || cara.atraviesaArmadura),
+        dannoElemental: sumarValoresElementales(arte.dannoElemental, cara.dannoElemental),
+        estadosAlAcertar: [...(arte.estadosAlAcertar ?? []), ...cara.estadosAlAcertar]
+    };
+}
+
+/**
+ * Tira el dado de un arte: 1dN y, mientras la cara diga que se vuelve a tirar, otra vez (como mucho
+ * MAX_RETIRADAS_DADO_ARTE). Los PA de todas las caras que salen se suman.
+ * @returns {{ tiradas: number[], cara: object|null, indice: number, paGanados: number }} cara: la última, o null
+ *   si se agotan las retiradas y la última también decía volver a tirar
+ */
+export function tirarDadoArte(arte, azar = Math.random) {
+    const efectos = arte?.dado?.efectos ?? [];
+    const tiradas = [];
+    let paGanados = 0;
+    let indice = -1;
+    for (let i = 0; i <= MAX_RETIRADAS_DADO_ARTE; i++) {
+        indice = Math.floor(azar() * efectos.length);
+        tiradas.push(indice + 1);
+        paGanados += efectos[indice].pa;
+        if (!efectos[indice].retirar) return { tiradas, cara: efectos[indice], indice, paGanados };
+    }
+    return { tiradas, cara: null, indice, paGanados };
+}
+
+/** Nombre de una cara del dado para los textos ("Cara 3" si no tiene) */
+export const nombreCara = (cara, indice) => cara?.nombre || `Cara ${indice + 1}`;
 
 /** Artes de la ficha (lista guardada) */
 export function cargarArtes(lista) {
@@ -345,6 +433,7 @@ export function textoRequisito(req) {
         case "armadura": return `Armadura ${unirConO(req.tipos.map(t => ETIQUETAS_ARMADURA[t].toLowerCase()))}`;
         case "arma": return `${unirConO(req.tipos.map(etiquetaArma))}${req.ambasManos ? " en las dos manos" : ""}`;
         case "escudo": return unirConO(req.tipos.map(etiquetaArma));
+        case "profesion": return unirConO(req.tipos.map(t => ETIQUETAS_PROFESION[t]));
         default: return req.tipo;
     }
 }
@@ -364,6 +453,8 @@ export function cumpleRequisito(pj, req) {
                 : tiposEnManos(pj).some(tipo => req.tipos.includes(tipo));
         case "escudo":
             return tiposEnManos(pj).some(tipo => req.tipos.includes(tipo));
+        case "profesion":
+            return req.tipos.includes(pj.tipoProfesion);
         default:
             return false;
     }
@@ -576,16 +667,26 @@ export function calcularDannoArte(pj, arte, mano = manoDeArte(pj, arte)) {
 
     const golpes = manosDeGolpes(pj, arte, mano).map((manoGolpe, i) => {
         const prefijo = arte.golpes > 1 ? `Golpe ${i + 1}` : "";
+        // Cara del dado con el bonificador CaC varias veces (arteConCara): sin arma cuenta esas veces; con arma, las
+        // que pasan de la que ya suma el ataque
+        const multBono = Number(arte.multBonoCaC) || 1;
+        const bono = pj.esNpc ? 0 : Math.floor(Math.max(0, Number(pj.dFisico) || 0));
         if (!manoGolpe) {
+            const bonoSinArma = multBono > 1 ? bono * multBono : 0;
             return anadirEstadosAlGolpe({
-                etiqueta: prefijo, total: arte.danno, notas: [], elemental: elementalArte,
-                desglose: arte.danno > 0 ? [`${arte.danno} (Arte)`] : []
+                etiqueta: prefijo, total: arte.danno + bonoSinArma, notas: [], elemental: elementalArte,
+                desglose: [...(arte.danno > 0 ? [`${arte.danno} (Arte)`] : []), ...(bonoSinArma > 0 ? [`${bonoSinArma} (Bonif. CaC ×${multBono})`] : [])]
             }, arte.estadosAlAcertar, arte.nombre);
         }
         let item = itemDeRanura(pj, manoGolpe);
         if (conPocion.has(manoGolpe)) item = { ...item, pocionAplicada: null };
         else if (item?.pocionAplicada) conPocion.add(manoGolpe);
         const ataque = calcularDannoAtaque(pj, item, false);
+        const bonoExtra = multBono > 1 ? bono * (multBono - 1) : 0;
+        if (bonoExtra > 0) {
+            ataque.total += bonoExtra;
+            ataque.desglose = [...ataque.desglose, `${bonoExtra} (Bonif. CaC ×${multBono})`];
+        }
         const nombreArma = item?.nombre?.trim() || ARMAS[item?.tipo]?.etiqueta || "";
         // Estados del arma (ya tirados en calcularDannoAtaque) y del arte, cada golpe por separado
         return anadirEstadosAlGolpe({
@@ -607,6 +708,14 @@ export function calcularDannoArte(pj, arte, mano = manoDeArte(pj, arte)) {
     return golpes;
 }
 
+/* Texto de lo que ha salido en el dado de un arte: "d4: 4 → 2 · Lanza láser: …" */
+function textoDado(arte, dado) {
+    const tiradas = dado.tiradas.join(" → ");
+    if (!dado.cara) return `d${arte.dado.caras}: ${tiradas} · Ha vuelto a tirar ${MAX_RETIRADAS_DADO_ARTE} veces seguidas: no hace nada`;
+    const descripcion = dado.cara.descripcion.trim();
+    return `d${arte.dado.caras}: ${tiradas} · ${nombreCara(dado.cara, dado.indice)}${descripcion ? `: ${descripcion}` : ""}`;
+}
+
 /**
  * Usa un arte activa: gasta las acciones (gastar(partes, descripcion), como los objetos) y los PA.
  * @returns {{ ok: boolean, resumen: string[], danno?: object[]|null, arte?: object }} danno: un elemento por golpe
@@ -618,19 +727,29 @@ export function usarArte(pj, arte, gastar = gastarEstricto(pj)) {
     const partes = partesDeArte(pj, arte);
     if (partes.length && !gastar(partes, `Usar ${arte.nombre}`)) return { ok: false, resumen: ["Sin acciones para usarla."] };
 
+    // Arte con dado: se tira antes de nada y la cara que sale decide lo que hace (arteConCara)
+    const dado = arte.dado ? tirarDadoArte(arte) : null;
+    const arteUsada = !dado ? arte : dado.cara ? arteConCara(arte, dado.cara) : null;
+
     const mano = manoDeArte(pj, arte);
-    const danno = calcularDannoArte(pj, arte, mano);
+    const danno = arteUsada ? calcularDannoArte(pj, arteUsada, mano) : null;
     // Como en un ataque normal, la poción aplicada a cada arma usada se gasta en su primer golpe
-    if (danno && arte.haceDanno) new Set(manosDeGolpes(pj, arte, mano)).forEach(m => {
+    if (danno && arteUsada.haceDanno) new Set(manosDeGolpes(pj, arteUsada, mano)).forEach(m => {
         const item = m ? itemDeRanura(pj, m) : null;
         if (item?.pocionAplicada) item.pocionAplicada = null;
     });
 
     const coste = costePAPara(pj, arte);
     pj.puntosArte = Math.max(0, (Number(pj.puntosArte) || 0) - coste);
-    const resumen = [arte.descripcion.trim() || "(El arte no tiene descripción)"];
+    // Con dado, la descripción es la de la cara que sale (la del arte describe todas)
+    const resumen = [dado ? textoDado(arte, dado) : (arte.descripcion.trim() || "(El arte no tiene descripción)")];
     // Se comparte en la sala: de un NPC (o jefe) no se dice cuántos PA le quedan
     if (coste > 0) resumen.push(pj.esNpc ? `−${coste} PA` : `−${coste} PA (quedan ${pj.puntosArte})`);
+    if (dado?.paGanados > 0 && costePAPara(pj, { costePA: 1 }) > 0) {
+        const antes = pj.puntosArte;
+        pj.puntosArte = Math.min(Math.max(antes, Number(pj.puntosArteMax) || 0), antes + dado.paGanados);
+        resumen.push(pj.esNpc ? `+${pj.puntosArte - antes} PA` : `+${pj.puntosArte - antes} PA (quedan ${pj.puntosArte})`);
+    }
     if (arte.combo) resumen.push("Combo: no gasta acción");
-    return { ok: true, resumen, danno, arte };
+    return { ok: true, resumen, danno, arte, dado };
 }
