@@ -258,6 +258,11 @@ function htmlFila(fila, i) {
         }).join("")}</div>`
         : "";
     const info = infoFila(fila);
+    // Objetos: interruptor de oculto a los jugadores (el contenedor es .form-sao)
+    const oculto = fila.apartado === "objetos"
+        ? `<label class="interruptor-oculto" title="Solo lo verá el máster en los objetos comunes">
+            <input type="checkbox" data-oculto ${fila.datos.oculto ? "checked" : ""}> Oculto a jugadores</label>`
+        : "";
     const editar = fila.apartado === "recetas" ? ""
         : `<button type="button" class="btn-objeto" data-accion="editar" title="Ver o editar antes de importar" aria-label="Ver o editar antes de importar" ${bloqueada ? "disabled" : ""}>${iconoSao("editar")}</button>`;
     return `<div class="fila-objeto fila-importar${fila.decision === "descartar" ? " descartada" : ""}" data-fila="${i}">
@@ -276,6 +281,7 @@ function htmlFila(fila, i) {
         </div>
         <div class="objeto-acciones">
             <span class="fichas-modo-estado" role="radiogroup" aria-label="Qué hacer">${fichas}</span>
+            ${oculto}
             ${editar}
         </div>
     </div>`;
@@ -293,7 +299,9 @@ function pintarVistaPrevia() {
         const bloqueado = clave === "artes" && artesBloqueadas();
         const todos = Object.entries(DECISIONES)
             .filter(([d]) => lista.some(f => f.decisiones.includes(d)))
-            .map(([d, texto]) => `<button type="button" class="btn-pastilla-sao" data-todos="${d}" ${bloqueado ? "disabled" : ""}>Todo: ${texto.toLowerCase()}</button>`).join("");
+            .map(([d, texto]) => `<button type="button" class="btn-pastilla-sao" data-todos="${d}" ${bloqueado ? "disabled" : ""}>Todo: ${texto.toLowerCase()}</button>`).join("")
+            + (clave === "objetos" ? `<button type="button" class="btn-pastilla-sao" data-todos-oculto="1">Todo: oculto</button>
+                <button type="button" class="btn-pastilla-sao" data-todos-oculto="0">Todo: visible</button>` : "");
         return `<details class="ranura-desplegable" data-apartado="${clave}"${abiertas.has(clave) || primeraVez ? " open" : ""}>
             <summary><span class="ranura-icono">${iconoSao(icono)}</span><span class="ranura-etiqueta">${escaparHtml(etiqueta)} (${lista.length})</span><span class="ranura-resumen">${escaparHtml(resumenApartado(lista))}</span></summary>
             <div class="ranura-cuerpo">
@@ -396,6 +404,13 @@ export function inicializarPaqueteMaster(contexto) {
     const contenedor = el("apartadosImportarMaster");
     contenedor.classList.add("form-sao"); // fichas de Sustituir / Nuevo / Descartar
     contenedor.addEventListener("change", (e) => {
+        // Oculto a los jugadores (objetos): sin repintar
+        const casilla = e.target.closest("input[data-oculto]");
+        if (casilla) {
+            const fila = filas[Number(casilla.closest("[data-fila]")?.dataset.fila)];
+            if (fila) fila.datos = { ...fila.datos, oculto: casilla.checked };
+            return;
+        }
         const radio = e.target.closest('input[type="radio"]');
         const i = Number(radio?.closest("[data-fila]")?.dataset.fila);
         if (!radio || !filas[i]) return;
@@ -403,6 +418,14 @@ export function inicializarPaqueteMaster(contexto) {
         pintarVistaPrevia();
     });
     contenedor.addEventListener("click", (e) => {
+        const todosOculto = e.target.closest("[data-todos-oculto]");
+        if (todosOculto) {
+            reproducir("click");
+            const oculto = todosOculto.dataset.todosOculto === "1";
+            filas.forEach(f => { if (f.apartado === "objetos") f.datos = { ...f.datos, oculto }; });
+            pintarVistaPrevia();
+            return;
+        }
         const todos = e.target.closest("[data-todos]");
         if (todos && !todos.disabled) {
             reproducir("click");

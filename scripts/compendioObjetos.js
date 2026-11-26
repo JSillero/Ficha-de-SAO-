@@ -1,5 +1,6 @@
 /* Compendio de objetos comunes del máster, sin DOM (como el de NPC en compendio.js).
- * - Entrada: { id, piso, nombre, categoria, pagina, json }. json = el objeto normalizado (cargarObjeto) con
+ * - Entrada: { id, piso, oculto, nombre, categoria, pagina, json }. oculto = solo lo ve el máster (los jugadores no lo
+ *   ven en su lista; el filtro es en el cliente). json = el objeto normalizado (cargarObjeto) con
  *   cantidad 1 y limpio (sin poción aplicada, escudo sin usar, reliquias sin enfriamiento, armas de fuego sin balas); piso 1-100 o null.
  *   nombre y categoria salen del objeto para listar sin cargarlo.
  * - Páginas, caché ("fichaSAO.compendioObjetos"), cambios para subir y nube: almacenPaginado.js.
@@ -95,13 +96,15 @@ function cargarEntrada(datos) {
     return {
         id: String(datos.id || nuevoIdEntrada()).slice(0, 80),
         piso: normalizarPiso(datos.piso),
+        // Solo se guarda si está oculto (undefined no va en el JSON; la clave sí, para que sustituir lo quite)
+        oculto: datos.oculto === true || undefined,
         nombre: objeto.nombre,
         categoria: categoriaObjeto(objeto),
         json: JSON.stringify(objeto)
     };
 }
 
-const almacen = crearAlmacenPaginado({ clave: "fichaSAO.compendioObjetos", cargarEntrada, camposTexto: ["piso", "json"] });
+const almacen = crearAlmacenPaginado({ clave: "fichaSAO.compendioObjetos", cargarEntrada, camposTexto: ["piso", "json", "oculto"] });
 
 /* Copia del compendio del máster de la sala (la que ven los jugadores) ____________
  * "fichaSAO.objetosComunesSala" = { dueno, actualizado, entradas }. Solo lectura: se sustituye entera al leer la
@@ -148,7 +151,7 @@ const entradasDe = (fuente) => (fuente === "sala" ? leerCopiaSala().entradas : a
  */
 export function listar(fuente = "propio") {
     return entradasDe(fuente)
-        .map(({ id, piso, nombre, categoria, json }) => ({ id, piso, nombre, categoria, objeto: JSON.parse(json) }))
+        .map(({ id, piso, oculto, nombre, categoria, json }) => ({ id, piso, oculto: Boolean(oculto), nombre, categoria, objeto: JSON.parse(json) }))
         .sort((a, b) => ORDEN_CATEGORIAS.indexOf(a.categoria) - ORDEN_CATEGORIAS.indexOf(b.categoria)
             || (a.piso ?? Infinity) - (b.piso ?? Infinity) || a.nombre.localeCompare(b.nombre));
 }
@@ -173,22 +176,31 @@ export const setDueno = (uid) => almacen.setDueno(uid);
 /* Cambios ________________________________________________________________________ */
 
 /** Añade un objeto. Devuelve el id, o null si el objeto no vale. */
-export function anadirObjeto(objeto, piso = null) {
+export function anadirObjeto(objeto, piso = null, oculto = false) {
     const limpio = limpiarObjeto(objeto);
-    return limpio ? almacen.anadir({ id: nuevoIdEntrada(), piso: normalizarPiso(piso), json: JSON.stringify(limpio) })?.id ?? null : null;
+    return limpio ? almacen.anadir({ id: nuevoIdEntrada(), piso: normalizarPiso(piso), oculto: oculto === true, json: JSON.stringify(limpio) })?.id ?? null : null;
 }
 
-/** Cambia el objeto de una entrada (y su piso si se pasa). Devuelve true si se ha guardado. */
-export function guardarObjeto(id, objeto, piso = almacen.porId(id)?.piso ?? null) {
+/** Cambia el objeto de una entrada (y su piso y si está oculto, si se pasan). Devuelve true si se ha guardado. */
+export function guardarObjeto(id, objeto, piso = almacen.porId(id)?.piso ?? null, oculto = almacen.porId(id)?.oculto ?? false) {
     const limpio = limpiarObjeto(objeto);
-    return Boolean(limpio && almacen.sustituir(id, { piso: normalizarPiso(piso), json: JSON.stringify(limpio) }));
+    return Boolean(limpio && almacen.sustituir(id, { piso: normalizarPiso(piso), oculto: oculto === true, json: JSON.stringify(limpio) }));
 }
 
 /** Cambia solo el piso de una entrada */
 export function cambiarPiso(id, piso) {
     const entrada = almacen.porId(id);
-    return Boolean(entrada && almacen.sustituir(id, { piso: normalizarPiso(piso), json: entrada.json }));
+    return Boolean(entrada && almacen.sustituir(id, { piso: normalizarPiso(piso), oculto: entrada.oculto === true, json: entrada.json }));
 }
+
+/** Oculta o muestra una entrada a los jugadores */
+export function cambiarOculto(id, oculto) {
+    const entrada = almacen.porId(id);
+    return Boolean(entrada && almacen.sustituir(id, { piso: entrada.piso, oculto: oculto === true, json: entrada.json }));
+}
+
+/** ¿Está oculta a los jugadores la entrada? */
+export const estaOculto = (id) => almacen.porId(id)?.oculto === true;
 
 /** Copia una entrada (nombre con "(copia)"). Devuelve el id nuevo. */
 export function duplicarObjeto(id) {
@@ -197,7 +209,7 @@ export function duplicarObjeto(id) {
     const objeto = JSON.parse(entrada.json);
     objeto.nombre = `${objeto.nombre} (copia)`.slice(0, 60);
     if (objeto.equipo) objeto.equipo.nombre = objeto.nombre;
-    return anadirObjeto(objeto, entrada.piso);
+    return anadirObjeto(objeto, entrada.piso, entrada.oculto === true);
 }
 
 export const borrarObjeto = (id) => almacen.borrar(id);
@@ -217,7 +229,7 @@ export function exportar() {
     return JSON.stringify({ tipo: TIPO_EXPORTAR, version: VERSION_EXPORTAR, paginas: almacen.paginasParaExportar() });
 }
 
-/** Entradas válidas de un fichero exportado ({ id, piso, json }[]) */
+/** Entradas válidas de un fichero exportado ({ id, piso, oculto, json }[]) */
 export function leerImportacion(datos) {
     if (datos?.tipo !== TIPO_EXPORTAR || !Array.isArray(datos.paginas)) return [];
     return datos.paginas.flat().map(cargarEntrada).filter(Boolean).map(almacen.texto);
@@ -226,5 +238,5 @@ export function leerImportacion(datos) {
 /** Añade las entradas importadas (con id nuevo si ya hay una con el suyo) y reparte las páginas */
 export const importar = (lista) => almacen.importar(lista, nuevoIdEntrada);
 
-/** Todas las entradas reducidas a lo que se guarda (importar / exportar del máster): [{ id, piso, json }] */
+/** Todas las entradas reducidas a lo que se guarda (importar / exportar del máster): [{ id, piso, oculto, json }] */
 export const entradasExportar = () => almacen.entradas().map(almacen.texto);

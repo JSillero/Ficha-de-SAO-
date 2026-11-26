@@ -3827,8 +3827,19 @@ body:not(.modo-npc) .ficha-npc {
     background: #dce8f9;
 }
 
-#filtrosCompendioObjetos[hidden] {
+#filtrosCompendioObjetos[hidden],
+#filaFiltroOcultoCompendioObjetos[hidden] {
     display: none;
+}
+
+/* Objeto común oculto a los jugadores (solo lo ve el máster, botón del ojo en pintarCompendio) */
+.fila-compendio-objeto.oculta .objeto-icono,
+.fila-compendio-objeto.oculta .objeto-info {
+    opacity: 0.6;
+}
+
+.modal-sao .marca-oculto {
+    color: #5a5a5a;
 }
 
 /* NPC: partes del cuerpo (pintarPartesNpc en interfaz.js): nombre editable y quitar; + en el título */
@@ -6580,6 +6591,16 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     color: #c0392b;
 }
 
+/* Objetos: interruptor "Oculto a jugadores" (htmlFila en interfazPaqueteMaster.js) */
+.fila-importar .interruptor-oculto {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #5a5a5a;
+    cursor: pointer;
+}
+
 .objetos-receta-importar {
     justify-content: flex-start;
     margin-top: 4px;
@@ -6725,4 +6746,36 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     .fila-importar .objeto-acciones {
         width: 100%;
     }
+}
+
+/* Recompensas del máster (#modalRecompensasMaster, interfazRecompensas.js): resumen arriba, destinatarios como fichas
+   y la cantidad de cada objeto con − / + */
+.vista-previa-recompensa {
+    margin: 0 0 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: #f4f4f4;
+    color: #5a5a5a;
+    font-size: 13px;
+    text-align: center;
+}
+
+.destinatarios-recompensa {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.destinatarios-recompensa .lista-vacia {
+    margin: 0;
+}
+
+#listaObjetosRecompensa .objeto-acciones {
+    align-items: center;
+    gap: 6px;
+}
+
+#listaObjetosRecompensa .cantidad-recompensa {
+    width: 44px;
+    text-align: center;
 }

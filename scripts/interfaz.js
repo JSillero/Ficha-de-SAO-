@@ -83,6 +83,7 @@ import { pisoDeNivel } from "./pisos.js";
 import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos } from "./interfazCompendioObjetos.js";
 import { inicializarPaqueteMaster, abrirExportarMaster, abrirExportarGrupo, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
 import { inicializarTrueque, comprobarTruequeColgado } from "./interfazTrueque.js";
+import { inicializarRecompensas, abrirRecompensasMaster, MAX_OBJETOS_RECOMPENSA } from "./interfazRecompensas.js";
 import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPendientes, abrirHistorialCreaciones,
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
@@ -1005,6 +1006,42 @@ function alDerrota(evento) {
     });
 }
 registrarAlRecibir("derrota", alDerrota);
+
+/* Recompensas del máster (interfazRecompensas.js) ________________________________
+ * Se aplican al personaje de esa instancia: EXP (puede subir de nivel), Cor, desbloqueos de arte (desbloqueosArteExtra)
+ * y los objetos a su botín, que se abre solo. Valida lo recibido: puede venir de la sala. */
+function aplicarRecompensa(instancia, datos) {
+    const exp = cantidadSegura(datos?.exp);
+    const cor = cantidadSegura(datos?.cor);
+    const desbloqueos = Math.min(20, cantidadSegura(datos?.desbloqueos));
+    const objetos = (Array.isArray(datos?.objetos) ? datos.objetos : []).slice(0, MAX_OBJETOS_RECOMPENSA)
+        .map(o => { try { return cargarObjeto(o); } catch { return null; } }).filter(Boolean);
+    if (!exp && !cor && !desbloqueos && !objetos.length) return;
+    const antes = leerPersonajeDeInstancia(instancia);
+    if (!antes) return;
+    const nivelAntes = antes.nivel;
+    conPersonajeDeInstancia(instancia, (p) => {
+        if (exp > 0) p.setExp((Number(p.experiencia) || 0) + exp);
+        if (cor > 0) anadirCor(p, cor);
+        if (desbloqueos > 0) anadirDesbloqueos(p, desbloqueos);
+        p.botin.push(...objetos);
+    });
+    const despues = leerPersonajeDeInstancia(instancia);
+    const lineas = [];
+    if (exp > 0) lineas.push(`+${exp} EXP`);
+    if (despues && despues.nivel > nivelAntes) lineas.push(`¡Sube a nivel ${despues.nivel}!`);
+    if (cor > 0) lineas.push(`+${cor} Cor`);
+    if (desbloqueos > 0) lineas.push(`+${desbloqueos} desbloqueo${desbloqueos === 1 ? "" : "s"} de arte`);
+    if (objetos.length) lineas.push(`Botín por recoger: ${objetos.map(o => `${o.nombre} ×${o.cantidad}`).join(", ")}`);
+    mostrarPopupInfo(escaparHtml(`${despues?.nombre || "Tu personaje"} recibe una recompensa del máster`), lineas.map(escaparHtml));
+    if (objetos.length) abrirBotinDe(instancia);
+}
+
+registrarManejador("recompensa", (evento) => {
+    if (!esDelMasterDeSala(evento)) return;
+    const destinatarios = (Array.isArray(evento.datos?.destinatarios) ? evento.datos.destinatarios : []).slice(0, 50).map(String);
+    destinatarios.filter(esDeEstaPestana).forEach(instancia => aplicarRecompensa(instancia, evento.datos));
+});
 
 /* Ventana de botín (#modalBotin) ______________________________________________
  * pj.botin: objetos de la recompensa de un NPC o de un trueque por recoger. Coger (al inventario; lo que no
@@ -6403,7 +6440,9 @@ function inicializarMenuInventario() {
     const creaciones = () => [
         ...(MODO_MASTER && creacionesPendientes() ? [{ clave: "creaciones", etiqueta: `Creaciones pendientes (${creacionesPendientes()})`, icono: "material" }] : []),
         // Peticiones de magia sin resolver (interfazSacroMaster.js)
-        ...(MODO_MASTER && hechizosPendientes() ? [{ clave: "magia", etiqueta: `Magia pendiente (${hechizosPendientes()})`, icono: "magia" }] : [])
+        ...(MODO_MASTER && hechizosPendientes() ? [{ clave: "magia", etiqueta: `Magia pendiente (${hechizosPendientes()})`, icono: "magia" }] : []),
+        // Dar EXP, Cor, desbloqueos u objetos a los jugadores (interfazRecompensas.js; también en modo lectura)
+        ...(MODO_MASTER ? [{ clave: "recompensas", etiqueta: "Recompensas", icono: "recompensa" }] : [])
     ];
     crearMenuSao({
         boton: document.getElementById("btnInventario"),
@@ -6426,6 +6465,7 @@ function inicializarMenuInventario() {
             menu.cerrar({ sonido: false });
             if (clave === "creaciones") return abrirCreacionesMaster();
             if (clave === "magia") return abrirHechizosMaster();
+            if (clave === "recompensas") return abrirRecompensasMaster();
             const ventana = document.getElementById(ventanas[clave]);
             ventana.dataset.sinSonidoAbrir = "1";
             bootstrap.Modal.getOrCreateInstance(ventana).show();
@@ -10554,6 +10594,32 @@ document.addEventListener("DOMContentLoaded", () => {
             iconoObjeto, detalleObjeto, etiquetaTipoEquipo, detalleArte,
             etiquetaTipoObjeto: (objeto) => TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? objeto.tipo,
             entradasApoyo: (apoyo) => entradasApoyo(cargarApoyo(apoyo), etiquetaAtributoApoyo)
+        });
+    }
+    // Recompensas del máster para los jugadores (interfazRecompensas.js)
+    if (MODO_MASTER) {
+        inicializarRecompensas({
+            // En una sala, los personajes conectados (no NPC); sin sala, los personajes de su sesión
+            candidatos: () => {
+                if (getEstadoOnline().sala) {
+                    return getTodosPersonajesSala().filter(p => !p.npc && !p.mascota
+                        && !(p.instancia?.startsWith("m-") && npcPorId(p.id ?? p.instancia.slice(2))?.esNpc))
+                        .map(({ instancia, nombre }) => ({ instancia, nombre }));
+                }
+                return candidatosExportarGrupo().master.filter(c => c.enSesion).map(c => ({ instancia: `m-${c.id}`, nombre: c.nombre }));
+            },
+            // El que se mira en modo lectura, o el de la ficha si es un personaje
+            preseleccion: () => {
+                if (lectura) return getTodosPersonajesSala().find(p => p.id && p.id === personaje.idPersonaje && !p.instancia?.startsWith("m-"))?.instancia ?? null;
+                return personaje.esNpc ? null : `m-${personaje.idPersonaje}`;
+            },
+            haySala: () => Boolean(getEstadoOnline().sala),
+            aplicarRecompensa,
+            iconoObjeto,
+            detalleObjeto: (objeto) => `${TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? ""} · ${detalleObjeto(objeto)}`,
+            abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
+            abrirCrearObjeto: (...args) => abrirCrearObjetoEn(...args),
+            aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml))
         });
     }
     // Modo máster: sus personajes guardados en local, la cabecera y su perfil (interfazMaster.js)

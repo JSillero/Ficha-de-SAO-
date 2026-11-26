@@ -440,6 +440,12 @@ const GLIFOS = {
         <path class="t" d="M40 38V30C40 20 60 20 60 30V38"/>
         <rect class="s" x="26" y="34" width="48" height="9" rx="3"/>`,
     /* Trueque: dos flechas, cada una hacia el lado contrario */
+    /* Recompensas del máster (interfazRecompensas.js): caja de regalo con lazo */
+    recompensa: `
+        <rect class="p" x="20" y="44" width="60" height="38" rx="3"/>
+        <rect class="s" x="16" y="32" width="68" height="14" rx="3"/>
+        <rect class="f" x="45" y="32" width="10" height="50"/>
+        <path class="t" d="M50 32C42 18 28 20 32 28C35 33 44 32 50 32C56 32 65 33 68 28C72 20 58 18 50 32Z"/>`,
     trueque: `
         <path class="p" d="M18 32H62V20L82 38L62 56V44H18Z"/>
         <path class="s" d="M82 62H38V50L18 68L38 86V74H82Z"/>`,

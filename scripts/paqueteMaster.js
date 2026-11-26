@@ -3,7 +3,7 @@
  * Un solo fichero con lo que se elija: { tipo: "paqueteMasterSAO", version, apartados: { npc, objetos, recetas, artes,
  * personajes } }, cada apartado una lista de entradas sueltas:
  * - npc: plantillas del compendio de NPC ({ id, json }, compendio.js)
- * - objetos: objetos comunes ({ id, piso, json }, compendioObjetos.js)
+ * - objetos: objetos comunes ({ id, piso, oculto?, json }, compendioObjetos.js; oculto = solo lo ve el máster)
  * - recetas: historial de creaciones (historialCreaciones.js)
  * - artes: catálogo de artes de la sala ({ id, categoria, arte })
  * - personajes: personajes del máster que no son NPC ni mascotas ({ json }, personajesMaster.js); solo aquí
@@ -208,6 +208,10 @@ function existente(apartado, datos, artesSala) {
 /** Una fila de la vista previa (también para rehacerla tras editar sus datos, conservando la decisión) */
 export function crearFila(apartado, datos, { artesSala = [], decision = null } = {}) {
     const existe = existente(apartado, datos, artesSala);
+    // Objetos: oculto a los jugadores como venga en el fichero; si no lo trae y sustituye a uno oculto, oculto
+    if (apartado === "objetos" && typeof datos.oculto !== "boolean") {
+        datos = { ...datos, oculto: datos.oculto === true || Boolean(existe && compendioObjetos.estaOculto(existe)) };
+    }
     // Una receta repetida no se puede añadir aparte (tendría la misma clave): solo sustituir o descartar
     const decisiones = existe ? (apartado === "recetas" ? ["sustituir", "descartar"] : ["sustituir", "nuevo", "descartar"]) : ["nuevo", "descartar"];
     return { apartado, datos, ...describir(apartado, datos), existe, decisiones,
@@ -250,7 +254,8 @@ export async function aplicarImportacion(filas, { guardarArtes = null } = {}) {
             contar(fila, sustituir ? compendio.sustituirImportada(existe, datos.json) : Boolean(compendio.anadirImportada(datos.json)));
         } else if (apartado === "objetos") {
             const objeto = JSON.parse(datos.json);
-            contar(fila, sustituir ? compendioObjetos.guardarObjeto(existe, objeto, datos.piso) : Boolean(compendioObjetos.anadirObjeto(objeto, datos.piso)));
+            const oculto = datos.oculto === true;
+            contar(fila, sustituir ? compendioObjetos.guardarObjeto(existe, objeto, datos.piso, oculto) : Boolean(compendioObjetos.anadirObjeto(objeto, datos.piso, oculto)));
         } else if (apartado === "recetas") {
             contar(fila, sustituir ? historial.sustituirImportada(existe, datos) : Boolean(historial.anadirImportada(datos)));
         } else if (apartado === "artes") {

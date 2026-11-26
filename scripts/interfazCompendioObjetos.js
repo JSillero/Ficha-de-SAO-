@@ -19,6 +19,8 @@ import { leerObjetosComunesNube, guardarObjetosComunesNube, masterDeLaSala, usua
 let ctx = null;
 let vista = "compendio";
 let hija = null; // crearVentanaHija: vuelve al inventario al cerrar
+// Modo elegir (abrirCompendioParaElegir, recompensas del máster): "anadir" llama a esto en lugar de dar el objeto
+let alElegir = null;
 
 /* Nube (ver .claude/11-online.md). Máster: como el compendio de NPC, la primera vez que se abre con sesión manda
    la copia más reciente y después cada cambio sube solo las páginas cambiadas. Jugador: al abrir lee el índice
@@ -42,8 +44,8 @@ const boton = (accion, icono, titulo, motivo = "") =>
     `<button type="button" class="btn-objeto permitido-lectura" data-accion="${accion}" title="${escaparHtml(motivo || titulo)}"
         aria-label="${escaparHtml(motivo || titulo)}" ${motivo ? "disabled" : ""}>${iconoSao(icono)}</button>`;
 
-function filaObjeto(objeto, { info = "", acciones = "", datos = "" } = {}) {
-    return `<div class="fila-objeto fila-compendio-objeto" ${datos}>
+function filaObjeto(objeto, { info = "", acciones = "", datos = "", clase = "" } = {}) {
+    return `<div class="fila-objeto fila-compendio-objeto${clase}" ${datos}>
         <span class="objeto-icono">${iconoSao(ctx.iconoObjeto(objeto))}</span>
         <div class="objeto-info">
             <div class="objeto-cabecera"><span class="objeto-nombre">${escaparHtml(objeto.nombre || "Sin nombre")}</span>${info}</div>
@@ -59,7 +61,9 @@ function filaObjeto(objeto, { info = "", acciones = "", datos = "" } = {}) {
 function pintarCompendio() {
     const lectura = ctx.enLectura();
     const editor = ctx.esMaster;
-    const todas = compendio.listar(fuente());
+    // Los jugadores no ven los ocultos
+    const todas = compendio.listar(fuente()).filter(e => editor || !e.oculto);
+    const eligiendo = Boolean(alElegir);
     const estado = el("estadoCompendioObjetos");
     estado.textContent = textoEstado();
     estado.classList.toggle("error", estadoNube === "error");
@@ -79,9 +83,11 @@ function pintarCompendio() {
         .map(piso => `<option value="${piso ?? "sin"}">${etiquetaPiso(piso)}</option>`).join("");
     filtroPiso.value = [...filtroPiso.options].some(o => o.value === pisoElegido) ? pisoElegido : "";
 
+    const filtroOculto = editor ? el("filtroOcultoCompendioObjetos").value : "";
     const buscado = normalizar(el("buscarCompendioObjetos").value);
     const visibles = todas.filter(e => (!filtroCat.value || e.categoria === filtroCat.value)
         && (!filtroPiso.value || String(e.piso ?? "sin") === filtroPiso.value)
+        && (!filtroOculto || (filtroOculto === "ocultos") === e.oculto)
         && (!buscado || normalizar(e.nombre).includes(buscado)));
     if (!visibles.length) {
         el("listaCompendioObjetos").innerHTML = `<p class="lista-vacia">${todas.length ? "Ningún objeto coincide."
@@ -91,7 +97,8 @@ function pintarCompendio() {
             : "El máster de la sala aún no tiene objetos comunes."}</p>`;
         return;
     }
-    const sinFicha = lectura ? "En la ficha de un jugador no se puede" : "";
+    // Eligiendo para una recompensa no se toca la ficha: también en modo lectura
+    const sinFicha = lectura && !eligiendo ? "En la ficha de un jugador no se puede" : "";
     const pj = ctx.personaje();
     let html = "";
     let categoriaActual;
@@ -106,12 +113,17 @@ function pintarCompendio() {
             ? `<label class="piso-compendio" title="Piso (vacío = sin piso)">Piso
                 <input type="number" min="1" max="${compendio.PISO_MAXIMO}" value="${e.piso ?? ""}" data-piso aria-label="Piso"></label>`
             : `<span class="piso-compendio">${etiquetaPiso(e.piso)}</span>`;
-        const motivoSacar = sinFicha || compendio.motivoNoSacar(e.objeto, { esMaster: editor, esUnderworld: Boolean(pj.esUnderworld) }) || "";
-        const anadir = boton("anadir", "inventario", editor ? `Añadir al inventario de ${pj.nombre || "el personaje de la ficha"}` : "Añadir al inventario", motivoSacar);
+        const motivoSacar = eligiendo ? "" : sinFicha || compendio.motivoNoSacar(e.objeto, { esMaster: editor, esUnderworld: Boolean(pj.esUnderworld) }) || "";
+        const anadir = eligiendo ? boton("anadir", "recompensa", "Añadir a la recompensa")
+            : boton("anadir", "inventario", editor ? `Añadir al inventario de ${pj.nombre || "el personaje de la ficha"}` : "Añadir al inventario", motivoSacar);
+        // Ojo: oculto a los jugadores o visible (solo el máster)
+        const ojo = editor ? boton("oculto", e.oculto ? "ocultar" : "ver",
+            e.oculto ? "Oculto a los jugadores (pulsa para mostrarlo)" : "Visible para los jugadores (pulsa para ocultarlo)") : "";
         html += filaObjeto(e.objeto, {
             datos: `data-id="${escaparHtml(e.id)}"`,
-            info: piso,
-            acciones: anadir + (editor
+            clase: e.oculto ? " oculta" : "",
+            info: piso + (e.oculto ? `<span class="objeto-cantidad marca-oculto">Oculto</span>` : ""),
+            acciones: anadir + ojo + (editor && !eligiendo
                 ? boton("editar", "editar", "Editar", sinFicha)
                     + boton("duplicar", "duplicar", "Duplicar")
                     + boton("descartar", "descartar", "Borrar del compendio")
@@ -270,12 +282,13 @@ function pintarFicha() {
 }
 
 function pintar() {
-    if (!ctx.esMaster) vista = "compendio";
-    el("botonesCompendioObjetos").hidden = !ctx.esMaster;
+    if (!ctx.esMaster || alElegir) vista = "compendio";
+    el("botonesCompendioObjetos").hidden = !ctx.esMaster || Boolean(alElegir);
+    el("filaFiltroOcultoCompendioObjetos").hidden = !ctx.esMaster;
     const enFicha = vista === "ficha";
     el("filtrosCompendioObjetos").hidden = enFicha;
     el("btnDesdeFichaCompendioObjetos").textContent = enFicha ? "Volver al compendio" : "Desde la ficha";
-    el("modalCompendioObjetosLabel").textContent = enFicha ? "Añadir desde la ficha" : "Objetos comunes";
+    el("modalCompendioObjetosLabel").textContent = enFicha ? "Añadir desde la ficha" : alElegir ? "Elegir para la recompensa" : "Objetos comunes";
     const lectura = ctx.enLectura();
     const crear = el("btnCrearCompendioObjetos");
     crear.hidden = enFicha;
@@ -290,11 +303,25 @@ const pintarSiAbierto = () => { if (ventana().classList.contains("show")) pintar
 
 /** Abre el compendio como ventana hija de origen (el inventario): al cerrarlo se vuelve a ella */
 export function abrirCompendioObjetos(origen = el("modalInventario")) {
+    alElegir = null;
     vista = "compendio";
     pintar();
     hija.abrirDesde(origen);
     if (ctx.esMaster) sincronizarMaster();
     else cargarDeLaSala();
+}
+
+/**
+ * Solo el máster: abre el compendio para elegir objetos (también los ocultos y en modo lectura). Cada "añadir" llama
+ * a elegir(objeto) con una copia del objeto. Al cerrarlo se vuelve a origen.
+ */
+export function abrirCompendioParaElegir(origen, elegir) {
+    if (!ctx.esMaster) return;
+    alElegir = elegir;
+    vista = "compendio";
+    pintar();
+    hija.abrirDesde(origen);
+    sincronizarMaster();
 }
 
 /** Añade al compendio un objeto de una ficha (pregunta si ya hay uno con su nombre). Devuelve true si lo añade. */
@@ -359,6 +386,11 @@ async function accion(id, nombreAccion) {
     if (!entrada) return;
     switch (nombreAccion) {
         case "anadir": {
+            if (alElegir) {
+                alElegir(compendio.objetoDe(id, fuente()));
+                ctx.aviso("Recompensa", [`${entrada.nombre} añadido a la recompensa.`]);
+                return;
+            }
             const { texto } = ctx.darObjeto(compendio.objetoDe(id, fuente()));
             ctx.aviso("Objetos comunes", [texto]);
             pintarSiAbierto();
@@ -366,6 +398,7 @@ async function accion(id, nombreAccion) {
         }
         case "editar": return abrirFormulario(id);
         case "duplicar": compendio.duplicarObjeto(id); break;
+        case "oculto": compendio.cambiarOculto(id, !entrada.oculto); break;
         case "descartar": {
             const ok = await ctx.confirmar({ titulo: "Borrar del compendio", texto: `¿Borrar ${entrada.nombre} del compendio? Los que ya tienen los personajes se conservan.` });
             if (!ok) return;
@@ -424,6 +457,7 @@ export function inicializarCompendioObjetos(contexto) {
     });
     el("filtroCategoriaCompendioObjetos").addEventListener("change", pintarSiAbierto);
     el("filtroPisoCompendioObjetos").addEventListener("change", pintarSiAbierto);
+    el("filtroOcultoCompendioObjetos").addEventListener("change", pintarSiAbierto);
     el("buscarCompendioObjetos").addEventListener("input", pintarSiAbierto);
     el("btnCrearCompendioObjetos").addEventListener("click", () => {
         reproducir("click");
