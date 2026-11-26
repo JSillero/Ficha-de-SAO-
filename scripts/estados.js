@@ -55,7 +55,10 @@ export const ESTADOS_INFO = {
     escudoInhabilitado: { etiqueta: "Escudo inhabilitado", icono: "escudoInhabilitado", color: "#8E5A2B", unidad: "−Defensa del escudo", turnos: DURACION_ELEMENTAL,
         descripcion: "Resta su potencia a la Defensa de los escudos levantados; el escudo no se puede guardar y solo se levanta si aún da Defensa. Con el escudo levantado, lo que la potencia supere a su Defensa entra como daño físico extra; sin escudo levantado, toda la potencia. Si el golpe no llega a la Defensa con escudo pero sí a la Defensa sin él, solo se aplica el estado." },
     sonarDespierto: { etiqueta: "Soñar despierto", icono: "sonarDespierto", color: "#5DADE2", colorGlifo: "#1B2631", unidad: null, turnos: DURACION_ELEMENTAL,
-        descripcion: "Ventaja en las tiradas con Voluntad. Las pesadillas le hacen el doble de daño. Al crear un objeto con la profesión tira además Voluntad y el máster puede encantarlo." }
+        descripcion: "Ventaja en las tiradas con Voluntad. Las pesadillas le hacen el doble de daño. Al crear un objeto con la profesión tira además Voluntad y el máster puede encantarlo." },
+    // Por defecto dura hasta el descanso corto (descansoCorto: al activarlo a mano sale marcado)
+    convencido: { etiqueta: "Convencido", icono: "convencido", color: "#D35400", unidad: null, turnos: TURNOS_PERMANENTE, descansoCorto: true,
+        descripcion: "Le han convencido con Carisma o con un instrumento: la tirada superó su Perspicacia. Sirve para que el máster y los jugadores sepan quién está convencido. Dura hasta el descanso corto." }
 };
 
 /* Estados que no son negativos: no los cura el descanso largo ni "curar todos los negativos" de un objeto */

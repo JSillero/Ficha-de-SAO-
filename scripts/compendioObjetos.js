@@ -18,6 +18,7 @@ export const PISO_MAXIMO = 100;
 export const CATEGORIAS_OBJETO = {
     arma: "Armas",
     escudo: "Escudos",
+    instrumento: "Instrumentos",
     armadura: "Armaduras",
     accesorio: "Accesorios",
     cinturon: "Cinturones",
@@ -39,7 +40,7 @@ const nuevoIdEntrada = () => `obj-${nuevoIdPersonaje()}`;
 export function categoriaObjeto(objeto) {
     if (objeto?.tipo === "equipo") {
         const tipo = objeto.equipo?.tipo;
-        if (ARMAS[tipo]) return ARMAS[tipo].escudo ? "escudo" : "arma";
+        if (ARMAS[tipo]) return ARMAS[tipo].escudo ? "escudo" : ARMAS[tipo].instrumento ? "instrumento" : "arma";
         if (TIPOS_ARMADURA.includes(tipo)) return "armadura";
         if (tipo === TIPO_ACCESORIO) return objeto.equipo.cinturon ? "cinturon" : "accesorio";
         if (tipo === TIPO_RELIQUIA) return "reliquia";

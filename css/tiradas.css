@@ -610,6 +610,56 @@
     color: #888;
 }
 
+/* Apoyo (anadirBloqueApoyo / activarApoyo en eventos.js): mejoras (verde) y penalizaciones (rojo) que se aplica quien
+   pulsa el bloque; se puede pulsar varias veces (una por personaje) y también desde el historial de avisos */
+.popup-apoyo {
+    margin-top: 6px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    font-family: 'SAOUI', sans-serif !important;
+}
+
+.popup-apoyo.aplicable {
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+.popup-apoyo.aplicable:hover,
+.popup-apoyo.aplicable:focus-visible {
+    background-color: rgba(209, 171, 82, 0.18);
+    outline: none;
+}
+
+.popup-apoyo-titulo {
+    font-size: 11px;
+    color: #d1ab52;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.popup-apoyo-fichas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+}
+
+.ficha-apoyo {
+    padding: 1px 8px;
+    border-radius: 10px;
+    background: #27ae60;
+    color: #FBFBFB;
+    font-size: 12px;
+}
+
+.ficha-apoyo.penalizacion {
+    background: #c0392b;
+}
+
+.popup-apoyo.aplicado-alguno .popup-aplicar {
+    color: #7fd17f;
+}
+
 /* Comida o poción ofrecida a ti (eventos.js): botón para consumirla con la boca */
 .btn-consumir-oferta {
     display: block;

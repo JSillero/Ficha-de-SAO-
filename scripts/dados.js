@@ -42,11 +42,14 @@ import { escaparHtml, colorSeguro } from "./html.js";
  * - calcularDanno(resultado): si se pasa, el popup añade un bloque de daño. Se llama tras tirar,
  *   porque el daño depende de si hay crítico. Debe devolver { total, desglose: string[], notas?: string[] }.
  * - soloPara: lista de instancias; en la sala solo les sale a ellas (p. ej. la transfusión, eventos.js).
+ * - notas: líneas de texto bajo el total (p. ej. los objetivos de un instrumento).
+ * - objetivoConvencer: { instancia, nombre } del objetivo de una tirada de Carisma (eventos.js, recibirConvencer).
+ * - apoyo: bloque de apoyo (apoyo.js) que pulsa quien lo recibe (eventos.js lo pinta en cualquier evento).
  */
 export function ejecutarTirada({ nombreAccion, valorHabilidad, valorCaracteristica, modoTirada, criticoFacil,
     bonificador = 0, etiquetaBonificador = "Bonif.",
     etiquetaHabilidad = "Hab.", etiquetaCaracteristica = "Caract.", subtitulo = "", etiquetaTotal = "TOTAL",
-    calcularDanno = null, soloPara = null }) {
+    calcularDanno = null, soloPara = null, notas = null, apoyo = null, convencer = false, emocion = "", objetivoConvencer = null }) {
 
     /** @type {ResultadoTirada} */
     const resultado = {
@@ -72,6 +75,15 @@ export function ejecutarTirada({ nombreAccion, valorHabilidad, valorCaracteristi
     resultado.total = dado + (Number(valorHabilidad) || 0) + (Number(valorCaracteristica) || 0) + (Number(bonificador) || 0);
     if (calcularDanno) resultado.danno = calcularDanno(resultado);
     if (Array.isArray(soloPara)) resultado.soloPara = soloPara.map(String);
+    if (Array.isArray(notas) && notas.length) resultado.notas = notas.map(String);
+    if (apoyo) resultado.apoyo = apoyo;
+    // Carisma o instrumento: los objetivos pueden pulsar el pop-up para ver si les convence (eventos.js)
+    if (convencer) resultado.convencer = true;
+    // Emoción que se quiere encender o apagar: no se pinta en la tirada, solo en la notificación si convence
+    if (convencer && emocion) resultado.emocion = String(emocion).slice(0, 200);
+    // Carisma con objetivo: solo ese personaje puede pulsar el bloque (en modo máster, aunque no esté en la ficha)
+    if (convencer && objetivoConvencer?.instancia) resultado.objetivoConvencer = {
+        instancia: String(objetivoConvencer.instancia), nombre: String(objetivoConvencer.nombre ?? "").slice(0, 80) };
 
     // El popup es un evento: se pinta aquí y se comparte en la sala (eventos.js)
     emitirEvento("tirada", structuredClone(resultado));
@@ -313,6 +325,7 @@ function pintarPopupTirada(resultado) {
             <span class="popup-total-label">${escaparHtml(resultado.etiquetaTotal ?? "TOTAL")}</span>
             <span class="popup-total-valor">${totalFinal}</span>
         </div>
+        ${lista(resultado.notas).slice(0, 10).map(nota => `<div class="popup-nota">${escaparHtml(nota)}</div>`).join("")}
         ${dannoHtml}
     `;
 

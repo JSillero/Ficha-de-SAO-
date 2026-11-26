@@ -13,6 +13,34 @@
   "$defs": {
     "elemento": { "enum": ["fuego", "electricidad", "hielo", "luz", "oscuridad"] },
 
+    "duracionApoyo": {
+      "description": "Nunca permanente: turnos (1-99) o descansoCorto = hasta el descanso corto. Con area, 1 turno.",
+      "properties": {
+        "turnos": { "type": "integer", "minimum": 1, "maximum": 99, "default": 1 },
+        "descansoCorto": { "type": "boolean", "default": false }
+      }
+    },
+
+    "apoyo": {
+      "description": "Mejoras o penalizaciones que se aplica quien pulsa el pop-up del arte o del cristal (scripts/apoyo.js).",
+      "type": "object",
+      "properties": {
+        "area": { "description": "Por área: todo dura 1 turno y cada uno lo aplica cuando quiere.", "type": "boolean", "default": false },
+        "modificadores": {
+          "type": "array", "maxItems": 6,
+          "items": { "allOf": [{ "$ref": "#/$defs/duracionApoyo" }, {
+            "type": "object", "required": ["modificado", "numero"],
+            "properties": { "modificado": { "type": "string" }, "numero": { "type": "number" } } }] }
+        },
+        "estados": {
+          "type": "array", "maxItems": 4,
+          "items": { "allOf": [{ "$ref": "#/$defs/duracionApoyo" }, {
+            "type": "object", "required": ["clave"],
+            "properties": { "clave": { "type": "string" }, "valor": { "type": "integer", "minimum": 1 } } }] }
+        }
+      }
+    },
+
     "valoresElementales": {
       "description": "Un valor por elemento (enteros >= 0). Igual que Equipamiento.dannoElemental.",
       "type": "object",
@@ -28,7 +56,7 @@
 
     "tipoArma": {
       "description": "Claves de ARMAS (scripts/equipamiento.js).",
-      "enum": ["cuchillo", "espada", "estoque", "maza", "lanza", "espadon", "martillo_guerra", "hacha", "escudo", "gran_escudo", "otros"]
+      "enum": ["cuchillo", "espada", "estoque", "maza", "lanza", "espadon", "martillo_guerra", "hacha", "escudo", "gran_escudo", "otros", "instrumento", "instrumento_grande"]
     },
 
     "requisito": {
@@ -162,7 +190,7 @@
         "nombre": { "type": "string", "minLength": 1 },
         "tipo": { "enum": ["activa", "pasiva"] },
         "grupo": {
-          "enum": ["cuchillo", "lanza", "estoque", "espadon", "espada", "hacha", "martillo", "escudo", "profesion",
+          "enum": ["cuchillo", "lanza", "estoque", "espadon", "espada", "hacha", "martillo", "escudo", "instrumento", "profesion",
                    "atletismo", "percepcion", "sigilo", "carisma", "cultura", "gritos", "underworld", "ocultas", "propia"]
         },
         "etiquetas": { "description": "Palabras para buscar o filtrar.", "type": "array", "items": { "type": "string" }, "default": [] },
@@ -196,6 +224,7 @@
             }
           }
         },
+        "apoyo": { "description": "Activas y pasivas: bloque de apoyo de su pop-up (se omite si no tiene).", "$ref": "#/$defs/apoyo" },
         "dado": {
           "description": "Activas: dado de N caras (2-20) que se tira al usarla. La cara que sale se suma al arte (arteConCara de artes.js). null = sin dado.",
           "oneOf": [{ "type": "null" }, {

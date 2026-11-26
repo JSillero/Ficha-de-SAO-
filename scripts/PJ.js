@@ -56,7 +56,8 @@ export const ESTADOS_LISTA = [
     'anticuracion',  // Humo de Morna (13-sacro.md §8): nada cura mientras dura (noSeCura en estados.js)
     'rotura',             // Rotura de armadura: resta su potencia a la armadura (aplicarRotura en estados.js)
     'escudoInhabilitado', // Resta su potencia a la Defensa de los escudos; no se pueden guardar (objetos.js)
-    'sonarDespierto'      // Ventaja con Voluntad; las pesadillas le hacen el doble de daño
+    'sonarDespierto',     // Ventaja con Voluntad; las pesadillas le hacen el doble de daño
+    'convencido'          // Convencido con Carisma o un instrumento (hasta el descanso corto; recibirConvencer en interfaz.js)
 ];
 
 /* Campos que se guardan y se cargan tal cual (sin conversión) */
@@ -68,7 +69,7 @@ const CAMPOS_SIMPLES = [
     'numeroAcciones', 'izquierda', 'derecha', 'cabeza', 'pies', 'reaccionGuardada',
     'enSigilo', 'valorSigilo',
     'comidaActiva', 'tipoProfesion', 'esUnderworld', 'protagonista', 'zona', 'cor', 'puntosEgo', 'nombreReal',
-    'esNpc', 'esJefe', 'esPesadilla', 'esMascota', 'nivelesPendientes', 'permitirTrueque', 'neutral', 'notoriedad', 'alertaSistema', 'idPlantilla', 'underworldHabilitado', 'habilidadesUnderworld', 'alertaSistemaBotin',
+    'esNpc', 'esJefe', 'esPesadilla', 'esMascota', 'nivelesPendientes', 'permitirTrueque', 'neutral', 'noConvencible', 'notoriedad', 'alertaSistema', 'idPlantilla', 'underworldHabilitado', 'habilidadesUnderworld', 'alertaSistemaBotin',
     'desbloqueosArteExtra', 'desbloqueosArteGastados',
     'notas', 'listadoArtes', 'notasBaul', 'listaDeAmigos', 'recetasProfesion', 'comportamientoCombate'
 ];
@@ -173,6 +174,7 @@ export default class PJ {
         this.ultimoGolpe = null; // { instancia, jugador, nombre } de quien dio el último golpe (desde un pop-up), o null
         this.permitirTrueque = false; // NPC: puede hacer trueques (los personajes siempre pueden)
         this.neutral = false; // NPC neutral (franja amarilla) hasta que un jugador lo golpea
+        this.noConvencible = false; // NPC que no se deja convencer con Carisma ni con instrumentos (recibirConvencer)
         this.notoriedad = 0; // puntos por dañar o matar a otros jugadores (franja verde con 0, naranja con más)
         this.alertaSistema = 0; // contador oculto: matar con las habilidades del Underworld activadas (solo lo ve el máster)
         this.alertaSistemaBotin = false; // el botín viene de un NPC matado con las habilidades del Underworld habilitadas
@@ -582,6 +584,7 @@ export default class PJ {
         if (!ZONAS[this.zona]) this.zona = ZONA_POR_DEFECTO;
         this.permitirTrueque = this.permitirTrueque === true;
         this.neutral = this.neutral === true;
+        this.noConvencible = this.esNpc === true && this.noConvencible === true;
         this.notoriedad = Math.max(0, Math.trunc(Number(this.notoriedad) || 0));
         this.alertaSistema = Math.max(0, Math.trunc(Number(this.alertaSistema) || 0));
         // Fichas anteriores a la casilla Underworld: si tenían Sacro, lo eran

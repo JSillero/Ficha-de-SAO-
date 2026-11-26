@@ -12,6 +12,7 @@ import { cargarEstadosAlAcertar, cargarEstadoAlAcertar, MAX_ESTADOS_AL_ACERTAR }
 import { esPesadilla, equiposDePartes } from "./npc.js";
 import { ELEMENTOS_SACRO, ELEMENTOS_CRISTAL } from "./elementosSacro.js";
 import { cargarMascota } from "./mascotas.js";
+import { cargarApoyo } from "./apoyo.js";
 
 /* Huecos base del inventario; el modificador `inventario` los amplía (o reduce) */
 export const TAMANO_INVENTARIO = 5;
@@ -207,12 +208,29 @@ export function cargarObjeto(datos) {
                 objeto.subtipo = SUBTIPO_CRISTAL_ELEMENTAL;
                 objeto.capacidad = Math.max(1, Math.min(MAX_CAPACIDAD_CRISTAL, Math.floor(Number(datos.capacidad) || 1)));
                 objeto.elemento = cargarElementoCristal(datos.elemento, objeto.capacidad);
+            } else {
+                // No hace daño (p. ej. un dardo para llevar una poción): sin daño, sin elemental y sin bonificador a
+                // distancia. Solo se guarda si lo es, así los objetos antiguos no cambian
+                if (datos.sinDanno === true) {
+                    objeto.sinDanno = true;
+                    objeto.danno = 0;
+                    objeto.elemental = null;
+                }
+                // Poción con la que está impregnada (aplicarPocionAArrojadiza); va en el golpe al lanzarla
+                const pocion = datos.pocionAplicada?.tipo === "pocion" ? cargarObjeto({ ...datos.pocionAplicada, cantidad: 1 }) : null;
+                if (pocion) objeto.pocionAplicada = pocion;
             }
             break;
         case "equipo":
             objeto.equipo = cargarEquipo(datos.equipo);
             objeto.cantidad = 1; // el equipo no se apila
             break;
+        case "cristal": {
+            // Apoyo (apoyo.js) que se aplica quien pulsa el pop-up del cristal usado; solo se guarda si tiene
+            const apoyo = cargarApoyo(datos.apoyo);
+            if (apoyo) objeto.apoyo = apoyo;
+            break;
+        }
         case "material":
             // Para qué sirve y su potencia (informativa por ahora; distinta potencia = distinta pila)
             objeto.subtipo = TIPOS_MATERIAL[datos.subtipo] ? datos.subtipo : "";
@@ -732,11 +750,11 @@ export function beberPocion(pj, indice, gastar = gastarEstricto(pj)) {
     return exito(...resumen);
 }
 
-/** Manos con un arma (no escudo ni arma de fuego) a la que se puede aplicar una poción */
+/** Manos con un arma (no escudo, arma de fuego ni instrumento) a la que se puede aplicar una poción */
 export function manosConArma(pj) {
     return MANOS.filter(mano => {
         const arma = ARMAS[pj[mano]?.tipo];
-        return arma && !arma.escudo && !arma.fuego;
+        return arma && !arma.escudo && !arma.fuego && !arma.instrumento;
     });
 }
 
@@ -756,6 +774,82 @@ export function aplicarPocionAArma(pj, indice, mano, gastar = gastarEstricto(pj)
     const resumen = [`${objeto.nombre} aplicada a ${nombreArma}: se aplica en el siguiente ataque`];
     if (anterior) resumen.push(`Sustituye a ${anterior.nombre}`);
     return exito(...resumen);
+}
+
+/* Imbuir arrojadizas con pociones _____________________________________________
+   Una poción se aplica a una unidad de una arrojadiza (no a cristales elementales ni a las que ya llevan una); la
+   unidad impregnada sale de su pila y se apila con las que llevan la misma poción. Fuera de zona segura gasta una
+   mano libre y se imbuye de una en una; en zona segura (o la base) se pueden imbuir varias a la vez, una poción por
+   unidad. Al lanzarla, el golpe lleva el efecto de la arrojadiza y el de la poción. */
+
+/** Por qué no se puede impregnar esta arrojadiza, o null */
+export function motivoNoImbuir(arrojadiza) {
+    if (arrojadiza?.tipo !== "arrojadiza") return "No es un arma arrojadiza.";
+    if (esCristalElemental(arrojadiza)) return "Un cristal elemental no se puede impregnar.";
+    if (arrojadiza.pocionAplicada) return `Ya está impregnada con ${arrojadiza.pocionAplicada.nombre}.`;
+    return null;
+}
+
+/** Cuántas unidades se pueden impregnar a la vez con esa poción: 1 fuera de zona segura */
+export function maxImbuir(pj, refPocion, refArrojadiza) {
+    const pocion = objetoEn(pj, refPocion);
+    const arrojadiza = objetoEn(pj, refArrojadiza);
+    if (pocion?.tipo !== "pocion" || motivoNoImbuir(arrojadiza)) return 0;
+    if (!esZonaSegura(pj)) return 1;
+    return Math.max(0, Math.min(pocion.cantidad, arrojadiza.cantidad));
+}
+
+/** Arrojadizas del inventario y de los cinturones puestos que se pueden impregnar: [{ ref, objeto }] */
+export function arrojadizasImbuibles(pj) {
+    const lista = (pj.inventario ?? []).map((objeto, indice) => ({ ref: indice, objeto }));
+    accesoriosConCinturon(pj).forEach(({ ranura, equipo }) => equipo.cinturon.objetos.forEach((objeto, indice) =>
+        lista.push({ ref: { origen: "cinturon", ranura, indice }, objeto })));
+    return lista.filter(({ objeto }) => objeto && !motivoNoImbuir(objeto));
+}
+/* Accesorios con cinturón (no se importa cinturon.js para no crear otro ciclo) */
+const accesoriosConCinturon = (pj) => (Array.isArray(pj.accesorios) ? pj.accesorios : [])
+    .map((equipo, i) => ({ ranura: `accesorio-${i}`, equipo }))
+    .filter(({ equipo }) => Array.isArray(equipo?.cinturon?.objetos));
+
+/**
+ * Impregna `cantidad` unidades de la arrojadiza con la poción. Comprueba antes que la unidad impregnada cabe en el
+ * inventario: si no, no cambia nada.
+ */
+export function aplicarPocionAArrojadiza(pj, refPocion, refArrojadiza, cantidad = 1, gastar = gastarEstricto(pj)) {
+    const pocion = objetoEn(pj, refPocion);
+    const arrojadiza = objetoEn(pj, refArrojadiza);
+    if (pocion?.tipo !== "pocion") return fallo("No es una poción.");
+    const motivo = motivoNoImbuir(arrojadiza);
+    if (motivo) return fallo(motivo);
+    const n = Math.max(1, Math.min(maxImbuir(pj, refPocion, refArrojadiza), Math.floor(Number(cantidad) || 1)));
+    const imbuida = cargarObjeto({ ...copiar(arrojadiza), cantidad: n, pocionAplicada: { ...copiar(pocion), cantidad: 1 } });
+
+    // Inventario simulado: sale la poción y las unidades impregnadas, y entran las impregnadas
+    const enCinturon = esRefCinturon(refArrojadiza);
+    const copia = pj.inventario.map(hueco => hueco && { ...hueco });
+    const quitar = (ref, unidades) => {
+        if (esRefCinturon(ref)) return;
+        const i = typeof ref === "object" ? ref.indice : ref;
+        copia[i].cantidad -= unidades;
+        if (copia[i].cantidad <= 0) copia[i] = null;
+    };
+    quitar(refPocion, n);
+    if (!enCinturon) {
+        quitar(refArrojadiza, n);
+        if (apilarEnInventario(pj, copia, imbuida) > 0) return fallo("No cabe en el inventario la arrojadiza impregnada.");
+    }
+
+    const fuera = !esZonaSegura(pj);
+    const mano = fuera ? manoParaUsar(pj) : null;
+    if (fuera && !mano) return fallo("Necesitas una mano libre para impregnar el arma.");
+    const nombre = arrojadiza.nombre?.trim() || "Arma arrojadiza";
+    if (!gastar(mano ? [parteDeMano(mano)] : [], `Aplicar ${pocion.nombre} a ${nombre}`)) return fallo("Sin acción en la mano libre.");
+
+    // En el cinturón cada hueco tiene una unidad: se impregna en su sitio
+    if (enCinturon) equipoEnRanura(pj, refArrojadiza.ranura).cinturon.objetos[refArrojadiza.indice] = imbuida;
+    pj.inventario.splice(0, pj.inventario.length, ...copia);
+    if (esRefCinturon(refPocion)) consumirDe(pj, refPocion);
+    return exito(`${pocion.nombre} aplicada a ${n > 1 ? `${n} × ` : ""}${nombre}: se aplica al acertar al lanzarla`);
 }
 
 /** Usar un cristal gasta la acción de una mano libre. Devuelve su descripción como mensaje. */

@@ -7,12 +7,14 @@
  * ctx (desde interfaz.js): artesSala(), puedeArtes() → motivo|null (estar en tu sala), aviso, crearVentanaHija,
  *   candidatosGrupo() (candidatosExportarGrupo de interfazMaster.js), pedirFichaJugador(jugador, id),
  *   abrirEditorObjeto(origen, indice, opciones), abrirEditorArte(arte, origen, opciones), abrirPerfilImportando(json,
- *   { alTerminar, alCerrar }), guardarArtes(lista) → ids|null, trasImportar: { npc, objetos, recetas, personajes(ids) } */
+ *   { alTerminar, alCerrar }), guardarArtes(lista) → ids|null, trasImportar: { npc, objetos, recetas, personajes(ids) },
+ *   y para la vista previa iconoObjeto(objeto), detalleObjeto(objeto, pj|null), etiquetaTipoEquipo(tipo, equipo),
+ *   etiquetaTipoObjeto(objeto), detalleArte(arte), entradasApoyo(apoyo) → [{ texto, penalizacion }] */
 import { escaparHtml } from "./html.js";
-import { iconoSao } from "./iconos.js";
+import { iconoSao, tieneIconoSao } from "./iconos.js";
 import { reproducir } from "./sonidos.js";
 import { cargarObjeto } from "./objetos.js";
-import { cargarArte } from "./artes.js";
+import { cargarArte, textoRequisito } from "./artes.js";
 import { cargarReceta } from "./historialCreaciones.js";
 import { APARTADOS, contarApartados, crearPaquete, leerFichero, filasImportacion, crearFila, aplicarImportacion } from "./paqueteMaster.js";
 import { crearFicheroGrupo, nombreFicheroGrupo } from "./exportarGrupo.js";
@@ -191,25 +193,85 @@ function resumenApartado(lista) {
         .map(([d, texto]) => (cuenta(d) ? `${cuenta(d)} ${texto}` : "")).filter(Boolean).join(" · ");
 }
 
+/* Icono de un arte: el arma con la que se usa o que pide, el escudo, o el de su tipo */
+function iconoArte(arte) {
+    const armaUso = arte.uso?.tipo === "arma" ? arte.uso.armas?.[0] : null;
+    const requisitoArma = (arte.requisitos ?? []).find(req => req.tipo === "arma")?.tipos?.[0];
+    const escudo = (arte.requisitos ?? []).some(req => req.tipo === "escudo");
+    const arma = [armaUso, requisitoArma].find(tipo => tipo && tieneIconoSao(tipo));
+    if (arma) return arma;
+    if (escudo) return "escudo";
+    return arte.onirica ? "onirica" : arte.tipo === "activa" ? "arteActiva" : "artePasiva";
+}
+
+/* Fichas de una fila: los valores del detalle (separados por " · ") en gris y el apoyo en verde (mejora) o rojo
+   (penalización). El detalle se calcula sin el apoyo, que va aparte con sus colores */
+function fichasDetalle(detalle, apoyo) {
+    const fichas = String(detalle ?? "").split(" · ").map(t => t.trim()).filter(Boolean)
+        .filter(t => !(apoyo && t === "Sin modificadores"))
+        .map(texto => ({ texto, clase: "" }));
+    if (apoyo) {
+        if (apoyo.area) fichas.push({ texto: "Área · 1 turno", clase: "apoyo" });
+        ctx.entradasApoyo(apoyo).forEach(e => fichas.push({ texto: e.texto, clase: e.penalizacion ? "penalizacion" : "apoyo" }));
+    }
+    return fichas;
+}
+
+/* Icono, línea de tipo, fichas, líneas extra y descripción de cada fila: objetos y artes enseñan lo que tienen;
+   personajes y NPC, una sola línea de resumen (para ver más se editan). Es la propuesta B de tests/demoImportar.html */
+function infoFila(fila) {
+    const base = { icono: fila.icono ?? APARTADOS[fila.apartado].icono, tipo: fila.detalle, fichas: [], lineas: [], descripcion: "" };
+    try {
+        if (fila.apartado === "objetos") {
+            const objeto = cargarObjeto(JSON.parse(fila.datos.json));
+            const tipo = objeto.tipo === "equipo" ? ctx.etiquetaTipoEquipo(objeto.equipo.tipo, objeto.equipo) : ctx.etiquetaTipoObjeto(objeto);
+            const { apoyo, ...sinApoyo } = objeto;
+            return { icono: ctx.iconoObjeto(objeto), tipo: `${tipo} · ${fila.detalle}`, lineas: [],
+                fichas: fichasDetalle(ctx.detalleObjeto(sinApoyo, null), apoyo), descripcion: objeto.descripcion };
+        }
+        if (fila.apartado === "artes") {
+            const arte = cargarArte(fila.datos.arte);
+            const ranuras = arte.ranuras > 1 ? ` · ${arte.ranuras} ranuras` : "";
+            const requisitos = (arte.requisitos ?? []).map(textoRequisito).filter(Boolean);
+            if (arte.notaRequisitos) requisitos.push(arte.notaRequisitos);
+            const { apoyo, ...sinApoyo } = arte;
+            return { icono: iconoArte(arte), tipo: `${fila.detalle}${ranuras}`, fichas: fichasDetalle(ctx.detalleArte(sinApoyo), apoyo),
+                lineas: requisitos.length ? [`Requisitos: ${requisitos.join(" · ")}`] : [], descripcion: arte.descripcion };
+        }
+        if (fila.apartado === "npc" || fila.apartado === "personajes") {
+            return { ...base, lineas: fila.resumen ? [fila.resumen] : [], resumen: true };
+        }
+    } catch { /* datos raros: lo básico */ }
+    return base;
+}
+
 function htmlFila(fila, i) {
     const bloqueada = fila.apartado === "artes" && artesBloqueadas();
     const fichas = fila.decisiones.map(d => `<label class="casilla-tipo" title="${TITULOS_DECISION[d]}">
             <input type="radio" name="decision-${i}" value="${d}" ${fila.decision === d ? "checked" : ""} ${bloqueada ? "disabled" : ""}> ${DECISIONES[d]}</label>`).join("");
     // Recetas: cada objeto que da se edita aparte
     const objetosReceta = fila.apartado === "recetas"
-        ? `<div class="botones-ranura objetos-receta-importar">${fila.datos.objetos.map((objeto, j) =>
-            `<button type="button" class="btn-pastilla-sao" data-accion="editarObjeto" data-objeto="${j}" title="Ver o editar este objeto">${escaparHtml(objeto.nombre)}</button>`).join("")}</div>`
+        ? `<div class="botones-ranura objetos-receta-importar">${fila.datos.objetos.map((objeto, j) => {
+            let icono = "";
+            try { icono = iconoSao(ctx.iconoObjeto(cargarObjeto(objeto))); } catch { icono = ""; }
+            return `<button type="button" class="btn-pastilla-sao" data-accion="editarObjeto" data-objeto="${j}" title="Ver o editar este objeto">${icono}${escaparHtml(objeto.nombre)}</button>`;
+        }).join("")}</div>`
         : "";
+    const info = infoFila(fila);
     const editar = fila.apartado === "recetas" ? ""
         : `<button type="button" class="btn-objeto" data-accion="editar" title="Ver o editar antes de importar" aria-label="Ver o editar antes de importar" ${bloqueada ? "disabled" : ""}>${iconoSao("editar")}</button>`;
     return `<div class="fila-objeto fila-importar${fila.decision === "descartar" ? " descartada" : ""}" data-fila="${i}">
-        <span class="objeto-icono">${iconoSao(APARTADOS[fila.apartado].icono)}</span>
+        <span class="objeto-icono">${iconoSao(info.icono)}</span>
         <div class="objeto-info">
             <div class="objeto-cabecera">
                 <span class="objeto-nombre">${escaparHtml(fila.nombre)}</span>
                 ${fila.existe ? `<span class="objeto-cantidad marca-existe" title="Ya tienes uno igual o con el mismo nombre">Ya existe</span>` : ""}
             </div>
-            <div class="objeto-detalle">${escaparHtml(fila.detalle)}</div>
+            ${info.tipo ? `<div class="objeto-detalle">${escaparHtml(info.tipo)}</div>` : ""}
+            ${info.fichas.length ? `<div class="fichas-importar">${info.fichas.map(f =>
+                `<span class="ficha-importar${f.clase ? ` ${f.clase}` : ""}">${escaparHtml(f.texto)}</span>`).join("")}</div>` : ""}
+            ${info.lineas.map(linea => `<div class="objeto-detalle${info.resumen ? " detalle-una-linea" : ""}" title="${escaparHtml(linea)}">${escaparHtml(linea)}</div>`).join("")}
+            ${info.descripcion ? `<div class="objeto-descripcion descripcion-recortada">${escaparHtml(info.descripcion)}</div>` : ""}
             ${objetosReceta}
         </div>
         <div class="objeto-acciones">

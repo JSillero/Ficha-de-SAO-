@@ -11,7 +11,8 @@
         { "tipo": "habilidad", "clave": "subterfugio", "valor": 20 }
       ],
       "notaRequisitos": "Haber hecho un golpe sigiloso con un cuchillo.",
-      "modificadores": []
+      "modificadores": [],
+      "apoyo": {"estados": [{"clave": "paralisis", "valor": 1, "descansoCorto": true}]}
     },
 
     {
@@ -108,7 +109,8 @@
         { "tipo": "habilidad", "clave": "combate", "valor": 7 }
       ],
       "notaRequisitos": "",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"] }, "danno": 4, "haceDanno": true
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"] }, "danno": 4, "haceDanno": true,
+      "estadosAlAcertar": [{"clave": "hemorragia", "valor": 2, "turnos": 3, "probabilidad": 100}]
     },
     {
       "id": "tajo-circular", "nombre": "Tajo circular", "tipo": "activa", "grupo": "espada",
@@ -129,7 +131,8 @@
         { "tipo": "habilidad", "clave": "combate", "valor": 10 }
       ],
       "notaRequisitos": "El manual también admite hachas de una mano dobles, pero el hacha es de dos manos.",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"], "ambasManos": true }, "danno": 0, "golpes": 2, "haceDanno": true
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"], "ambasManos": true }, "danno": 0, "golpes": 2, "haceDanno": true,
+      "estadosAlAcertar": [{"clave": "hemorragia", "valor": 2, "turnos": 3, "probabilidad": 100}]
     },
     {
       "id": "tajo-estilo-netheriano", "nombre": "Tajo estilo Netheriano", "tipo": "activa", "grupo": "espada",
@@ -138,7 +141,8 @@
       "ranuras": 1,
       "requisitos": [{ "tipo": "arma", "tipos": ["espada"] }],
       "notaRequisitos": "Solo con la Espada de las cenizas equipada. Requisito oculto: lo desbloquea el máster.",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"] }, "danno": 0, "haceDanno": true
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"] }, "danno": 0, "haceDanno": true,
+      "estadosAlAcertar": [{"clave": "cegado", "valor": 1, "turnos": 2, "probabilidad": 100}, {"clave": "wither", "valor": 2, "turnos": -1, "probabilidad": 100}]
     },
     {
       "id": "duelista-dual", "nombre": "Duelista dual", "tipo": "pasiva", "grupo": "espada",
@@ -183,7 +187,8 @@
       "ranuras": 1,
       "requisitos": [{ "tipo": "arma", "tipos": ["hacha"] }, { "tipo": "habilidad", "clave": "combate", "valor": 15 }],
       "notaRequisitos": "Tener Hachazo destructor.",
-      "modificadores": []
+      "modificadores": [],
+      "apoyo": {"estados": [{"clave": "aturdido", "valor": 1, "turnos": 1}]}
     },
 
     {
@@ -197,7 +202,8 @@
       ],
       "notaRequisitos": "",
       "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["martillo_guerra"] }, "danno": 0, "haceDanno": true,
-      "atraviesaArmadura": true
+      "atraviesaArmadura": true,
+      "apoyo": {"estados": [{"clave": "aturdido", "valor": 1, "turnos": 1}]}
     },
     {
       "id": "golpe-rompedor", "nombre": "Golpe rompedor", "tipo": "activa", "grupo": "martillo",
@@ -220,7 +226,9 @@
         { "tipo": "habilidad", "clave": "combate", "valor": 35 }
       ],
       "notaRequisitos": "",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["martillo_guerra"] }, "danno": 0, "haceDanno": true
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["martillo_guerra"] }, "danno": 0, "haceDanno": true,
+      "apoyo": {"estados": [{"clave": "aturdido", "valor": 1, "turnos": 2}]},
+      "estadosAlAcertar": [{"clave": "aturdido", "valor": 1, "turnos": 1, "probabilidad": 100}]
     },
     {
       "id": "inercia-castigadora", "nombre": "Inercia castigadora", "tipo": "pasiva", "grupo": "martillo",
@@ -242,7 +250,8 @@
         { "tipo": "armadura", "tipos": ["media", "pesada"] }
       ],
       "notaRequisitos": "",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["escudo", "gran_escudo"] }, "danno": 0, "haceDanno": false
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["escudo", "gran_escudo"] }, "danno": 0, "haceDanno": false,
+      "apoyo": {"estados": [{"clave": "aturdido", "valor": 1, "turnos": 1}]}
     },
     {
       "id": "rebota-rebota", "nombre": "Rebota rebota", "tipo": "activa", "grupo": "escudo",
@@ -425,7 +434,8 @@
       "ranuras": 1,
       "requisitos": [{ "tipo": "habilidad", "clave": "comunicacion", "valor": 15 }],
       "notaRequisitos": "",
-      "costePA": 1, "combo": false, "uso": { "tipo": "parte", "parte": "cabeza" }, "danno": 0, "haceDanno": false
+      "costePA": 1, "combo": false, "uso": { "tipo": "parte", "parte": "cabeza" }, "danno": 0, "haceDanno": false,
+      "apoyo": {"modificadores": [{"modificado": "combate", "numero": 3, "descansoCorto": true}, {"modificado": "defensa", "numero": 3, "descansoCorto": true}]}
     },
     {
       "id": "ha-sido-el", "nombre": "¡Ha sido él!", "tipo": "activa", "grupo": "carisma",
@@ -439,14 +449,15 @@
     {
       "id": "aura-motivadora", "nombre": "Aura motivadora", "tipo": "pasiva", "grupo": "carisma",
       "etiquetas": ["apoyo", "grupo", "aura"],
-      "descripcion": "Todos a 20 pies del usuario obtienen +5 a Combate y Atletismo (no afecta al usuario).",
+      "descripcion": "Todos a 20 pies del usuario obtienen +3 a Combate y Atletismo (no afecta al usuario).",
       "ranuras": 1,
       "requisitos": [
-        { "tipo": "habilidad", "clave": "comunicacion", "valor": 15 },
+        { "tipo": "habilidad", "clave": "comunicacion", "valor": 20 },
         { "tipo": "nivel", "valor": 46 }
       ],
       "notaRequisitos": "",
-      "modificadores": []
+      "modificadores": [],
+      "apoyo": {"area": true, "modificadores": [{"modificado": "combate", "numero": 3, "turnos": 1}, {"modificado": "atletismo", "numero": 3, "turnos": 1}]}
     },
 
     {
@@ -465,18 +476,20 @@
       "ranuras": 1,
       "requisitos": [{ "tipo": "habilidad", "clave": "cultura", "valor": 20 }],
       "notaRequisitos": "Que otro usuario se haya dormido mientras hablabas.",
-      "modificadores": []
+      "modificadores": [],
+      "apoyo": {"estados": [{"clave": "dormido", "valor": 1, "turnos": 5}]}
     },
 
     {
       "id": "fo-krah-dinn", "nombre": "Fo Krah Dinn", "tipo": "activa", "grupo": "gritos",
       "etiquetas": ["grito", "hielo", "area"],
-      "descripcion": "Aliento gélido: 15 de daño elemental de hielo (atraviesa armaduras) a todo lo que haya delante (30 de distancia). Afectados: Atletismo a la mitad durante 2 turnos.",
+      "descripcion": "Aliento gélido: 15 de daño elemental de hielo (atraviesa armaduras) a todo lo que haya delante (30 de distancia).",
       "ranuras": 1,
       "requisitos": [],
       "notaRequisitos": "Arte aleatoria de las rocas dragón del piso 3.",
       "costePA": 1, "combo": false, "uso": { "tipo": "parte", "parte": "cabeza" }, "danno": 0,
-      "dannoElemental": { "hielo": 15 }, "haceDanno": true
+      "dannoElemental": { "hielo": 15 }, "haceDanno": true,
+      "atraviesaArmadura": true
     },
     {
       "id": "yol-toor-shul", "nombre": "Yol Toor Shul", "tipo": "activa", "grupo": "gritos",
@@ -486,7 +499,8 @@
       "requisitos": [],
       "notaRequisitos": "Arte aleatoria de las rocas dragón del piso 5.",
       "costePA": 1, "combo": false, "uso": { "tipo": "parte", "parte": "cabeza" }, "danno": 0,
-      "dannoElemental": { "fuego": 20 }, "haceDanno": true
+      "dannoElemental": { "fuego": 20 }, "haceDanno": true,
+      "estadosAlAcertar": [{"clave": "quemadura", "valor": 10, "turnos": 3, "probabilidad": 100}]
     },
 
     {

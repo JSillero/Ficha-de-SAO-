@@ -249,7 +249,12 @@ function pintarEvento(evento, propio, idAutorPropio = null) {
         const autor = String(evento.personaje ?? "").trim() || "Tu personaje";
         hacerGolpesAplicables(popup, evento, autor, idAutorPropio);
     }
-    mostrarPopup(popup, { titulo, tipo: tipoPopup, evento });
+    // Apoyo (apoyo.js): mejoras y penalizaciones que se aplica quien pulsa el bloque, en cualquier tipo de evento.
+    // Con apoyo el pop-up no se cierra enseguida (como una tirada), para que dé tiempo a pulsarlo
+    const conApoyo = anadirBloqueApoyo(popup, evento);
+    if (conApoyo) activarApoyo(popup, evento);
+    anadirBloqueConvencer(popup, evento, propio);
+    mostrarPopup(popup, { titulo, tipo: conApoyo ? "tirada" : tipoPopup, evento });
     // Los propios ya han sonado al hacer la acción; los de los demás suenan aquí (salvo los que piden silencio,
     // p. ej. la derrota de una pesadilla)
     if (!propio && evento.datos?.silencio !== true) {
@@ -368,6 +373,135 @@ function hacerGolpesAplicables(popup, evento, autor, idAutorPropio = null) {
             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aplicar(e); }
         });
     });
+}
+
+/* Apoyo: mejoras y penalizaciones al pulsar ___________________________________
+ * Un evento con datos.apoyo (apoyo.js: artes activas y pasivas, cristales) lleva un bloque .popup-apoyo. Cada
+ * personaje lo pulsa una vez para aplicárselo (en modo máster, uno por personaje cambiando el de la ficha). Lo
+ * propio también se puede pulsar (un arte que se aplica a uno mismo o a tu grupo). El mismo bloque se puede pulsar
+ * desde el historial de avisos (activarApoyo), así lo de área se aplica cuando cada uno quiera. La interfaz decide
+ * qué se aplica y cómo se describe (setAplicadorApoyo), porque el dato viene de otro jugador y hay que validarlo. */
+
+/* aplicar(apoyo, { autor, titulo }) → true si se ha aplicado; entradas(apoyo) → [{ texto, penalizacion }] (validado) */
+let aplicadorApoyo = null;
+let entradasApoyo = () => [];
+export function setAplicadorApoyo(aplicar, entradas) {
+    aplicadorApoyo = aplicar;
+    entradasApoyo = entradas;
+}
+/* id del apoyo de un evento → Map(idPersonaje → nombre) de quien ya lo ha aplicado (en la sesión) */
+const apoyosAplicados = new Map();
+const idApoyo = (evento) => `${evento?.instancia ?? ""}|${evento?.hora ?? ""}|${String(evento?.datos?.titulo ?? "").slice(0, 60)}`;
+
+function anadirBloqueApoyo(popup, evento) {
+    const entradas = evento?.datos?.apoyo ? entradasApoyo(evento.datos.apoyo) : [];
+    if (!entradas.length) return false;
+    const area = evento.datos.apoyo.area === true;
+    popup.insertAdjacentHTML("beforeend", `
+        <div class="popup-apoyo" data-apoyo="1">
+            <div class="popup-apoyo-titulo">${area ? "Apoyo de área · 1 turno" : "Apoyo"}</div>
+            <div class="popup-apoyo-fichas">${entradas.map(e =>
+                `<span class="ficha-apoyo${e.penalizacion ? " penalizacion" : ""}">${escaparHtml(e.texto)}</span>`).join("")}</div>
+        </div>`);
+    return true;
+}
+
+/** Hace pulsable el bloque de apoyo de un pop-up o de su copia en el historial (el estado se comparte) */
+export function activarApoyo(contenedor, evento) {
+    const bloque = contenedor?.querySelector?.(".popup-apoyo");
+    if (!bloque || !aplicadorApoyo || !evento?.datos?.apoyo) return;
+    const id = idApoyo(evento);
+    const aplicados = apoyosAplicados.get(id) ?? new Map();
+    apoyosAplicados.set(id, aplicados);
+    bloque.querySelector(".popup-aplicar")?.remove();
+    bloque.classList.add("aplicable");
+    bloque.tabIndex = 0;
+    bloque.setAttribute("role", "button");
+    bloque.insertAdjacentHTML("beforeend", `<div class="popup-aplicar"></div>`);
+    const aviso = bloque.querySelector(".popup-aplicar");
+    const pintarAviso = () => {
+        aviso.textContent = aplicados.size
+            ? `✓ Aplicado a ${[...aplicados.values()].join(", ")} · clic para aplicarlo a otro`
+            : "Clic para aplicártelo";
+        bloque.title = "Aplicar este apoyo al personaje que tienes en pantalla";
+    };
+    pintarAviso();
+    const autor = String(evento.personaje ?? "").trim() || "Otro personaje";
+    const aplicar = (e) => {
+        e.stopPropagation(); // no cierra el pop-up
+        const idActual = String(origen.idPersonaje() ?? "propio");
+        const nombreActual = String(valor(origen.personaje) || "tu personaje");
+        if (aplicados.has(idActual)) {
+            aviso.textContent = `${nombreActual} ya lo tiene aplicado`;
+            clearTimeout(bloque._aviso);
+            bloque._aviso = setTimeout(pintarAviso, 2500);
+            return;
+        }
+        if (!aplicadorApoyo(evento.datos.apoyo, { autor, titulo: String(evento.datos?.titulo ?? "") })) return;
+        aplicados.set(idActual, nombreActual);
+        bloque.classList.add("aplicado-alguno");
+        pintarAviso();
+    };
+    bloque.addEventListener("click", aplicar);
+    bloque.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aplicar(e); }
+    });
+}
+
+/* Convencer: una tirada con datos.convencer (Carisma o un instrumento) lleva un bloque que pulsa quien es objetivo; la
+ * interfaz compara el total con su Perspicacia (setAplicadorConvencer) y, si la supera, le pone Convencido. Cada
+ * personaje lo pulsa una vez (en modo máster, uno por personaje). Lo propio no, salvo en modo máster. */
+let aplicadorConvencer = null; // (total, { autor, titulo, emocion, objetivo (instancia o null) }) → true (convencido), false (no), null (no se ha podido)
+export function setAplicadorConvencer(aplicar) {
+    aplicadorConvencer = aplicar;
+}
+const convencidos = new Map(); // id del evento → Map(idPersonaje → texto)
+
+function anadirBloqueConvencer(popup, evento, propio) {
+    if (evento?.tipo !== "tirada" || evento.datos?.convencer !== true || !aplicadorConvencer) return;
+    if (propio && !golpesPropiosAplicables()) return;
+    const total = Number(evento.datos.total);
+    if (!Number.isFinite(total)) return;
+    // Con objetivo (Carisma dirigido a alguien) solo lo pulsa ese personaje: en modo máster se aplica a él aunque no
+    // sea el que está en la ficha, y si no es de esta pestaña no sale el bloque
+    const objetivo = evento.datos.objetivoConvencer?.instancia ? {
+        instancia: String(evento.datos.objetivoConvencer.instancia),
+        nombre: String(evento.datos.objetivoConvencer.nombre ?? "").trim() || "el objetivo" } : null;
+    if (objetivo && !esObjetivoPropio(objetivo.instancia)) return;
+    const textoClic = objetivo ? `Clic: ${objetivo.nombre}` : "Clic si eres un objetivo";
+    popup.insertAdjacentHTML("beforeend", `<div class="popup-apoyo popup-convencer aplicable" tabindex="0" role="button"
+        title="${objetivo ? `Pulsa para ver si convence a ${escaparHtml(objetivo.nombre)} (contra su Perspicacia)` : "Si eres un objetivo, pulsa para ver si te convence (contra tu Perspicacia)"}">
+        <div class="popup-apoyo-titulo">Convencer</div><div class="popup-aplicar">${escaparHtml(textoClic)}</div></div>`);
+    const bloque = popup.querySelector(".popup-convencer");
+    const aviso = bloque.querySelector(".popup-aplicar");
+    const id = idApoyo(evento);
+    const hechos = convencidos.get(id) ?? new Map();
+    convencidos.set(id, hechos);
+    const pintarAviso = () => {
+        aviso.textContent = !hechos.size ? textoClic : objetivo ? [...hechos.values()].join(", ")
+            : `${[...hechos.values()].join(", ")} · clic si eres otro objetivo`;
+    };
+    pintarAviso();
+    const autor = String(evento.personaje ?? "").trim() || "Otro personaje";
+    const aplicar = (e) => {
+        e.stopPropagation();
+        const idActual = objetivo ? objetivo.instancia : String(origen.idPersonaje() ?? "propio");
+        const nombreActual = objetivo ? objetivo.nombre : String(valor(origen.personaje) || "tu personaje");
+        if (hechos.size && objetivo) return;
+        if (hechos.has(idActual) || bloque.dataset.preguntando) return;
+        bloque.dataset.preguntando = "1";
+        // Puede preguntar con una ventana (no debería dejarse convencer): se espera la respuesta
+        const emocion = String(evento.datos?.emocion ?? "").slice(0, 200);
+        Promise.resolve(aplicadorConvencer(total, { autor, titulo: String(evento.datos?.titulo ?? ""), emocion, objetivo: objetivo?.instancia ?? null })).then(resultado => {
+            delete bloque.dataset.preguntando;
+            if (resultado === null) return;
+            hechos.set(idActual, `${nombreActual}: ${resultado ? "convencido" : "no"}`);
+            bloque.classList.add("aplicado-alguno");
+            pintarAviso();
+        });
+    };
+    bloque.addEventListener("click", aplicar);
+    bloque.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aplicar(e); } });
 }
 
 /* "arte", "pasiva", "objeto" (comida, poción, cristal) y "reliquia": título, subtítulo opcional y líneas de

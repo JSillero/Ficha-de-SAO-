@@ -299,6 +299,11 @@
                                         <label class="ranura-etiqueta" for="npcNeutral">Neutral</label>
                                         <input type="checkbox" id="npcNeutral">
                                     </div>
+                                    <div class="ranura" title="No se deja convencer con Carisma ni con instrumentos">
+                                        <span class="ranura-icono" data-icono="convencido"></span>
+                                        <label class="ranura-etiqueta" for="npcNoConvencible">No puede ser convencido</label>
+                                        <input type="checkbox" id="npcNoConvencible">
+                                    </div>
                                 </div>
                                 <textarea id="comportamientoCombate"></textarea>
                             </div>
@@ -351,6 +356,8 @@
                                         <option value="otros">Otros</option>
                                         <option value="arma_fuego">Arma de fuego</option>
                                         <option value="arma_fuego_larga">Arma de fuego larga</option>
+                                        <option value="instrumento">Instrumento</option>
+                                        <option value="instrumento_grande">Instrumento a dos manos</option>
                                         <option value="reliquia">Reliquia</option>
                                     </select>
                                     <!-- Atacar y, en lanzas y cuchillos, lanzar (actualizarBotonLanzar): juntos a la derecha; ocultos con la mano vacía -->
@@ -372,6 +379,11 @@
                                         <div class="campo-numero campo-defensa" style="display: none;">
                                             <label>Defensa:</label>
                                             <input type="number" class="inputDefensaEquipo" min="0" value="0">
+                                        </div>
+                                        <!-- Instrumento (instrumentos.js): objetivos a los que convence a la vez -->
+                                        <div class="campo-numero campo-objetivos" hidden>
+                                            <label>Objetivos:</label>
+                                            <input type="number" class="inputObjetivosEquipo" min="1" max="20" value="1">
                                         </div>
                                         <!-- Solo NPC: acierto que suma a la tirada y dado del arma (ataque.js, prepararAtaqueNpc) -->
                                         <div class="campo-numero campo-acierto ficha-npc">
@@ -1494,6 +1506,11 @@
                                 <label class="ranura-etiqueta" for="perfilMasterNeutral">Neutral</label>
                                 <input type="checkbox" id="perfilMasterNeutral">
                             </div>
+                            <div class="ranura solo-npc" title="No se deja convencer con Carisma ni con instrumentos">
+                                <span class="ranura-icono" data-icono="convencido"></span>
+                                <label class="ranura-etiqueta" for="perfilMasterNoConvencible">No puede ser convencido</label>
+                                <input type="checkbox" id="perfilMasterNoConvencible">
+                            </div>
                         </div>
                         <!-- Habilidades del Underworld (solo personajes Underworld; ctx.htmlHabilidadesUnderworld) -->
                         <div id="perfilMasterHabUnderworld" class="solo-personaje"></div>
@@ -1579,6 +1596,14 @@
                                 <button type="button" class="btn-anadir-ranura" data-crear="accesorioNpc" title="Crear accesorio" aria-label="Crear accesorio">+</button>
                             </div>
                         </details>
+                        <!-- Personaje: manos, armadura y accesorios que permite la armadura (pintarEquipoPjPerfil en interfazMaster.js) -->
+                        <details class="ranura-desplegable solo-personaje" id="detallesEquipoPj">
+                            <summary><span class="ranura-icono" data-icono="armadura"></span><span class="ranura-etiqueta">Equipamiento</span><span class="ranura-resumen"></span></summary>
+                            <div class="ranura-cuerpo">
+                                <p class="aviso-zona" id="avisoEquipoPj" hidden></p>
+                                <div id="perfilMasterEquipoPj" class="lista-objetos" data-lista="equipoPj"></div>
+                            </div>
+                        </details>
                         <!-- NPC: elementos de Sacro que lleva encima (npc.energia; no los usa, solo se los pueden quitar, pintarEnergiaNpcPerfil) -->
                         <details class="ranura-desplegable solo-npc">
                             <summary><span class="ranura-icono" data-icono="magia"></span><span class="ranura-etiqueta">Elementos que lleva</span><span class="ranura-resumen" id="perfilMasterResumenEnergia"></span></summary>
@@ -1590,6 +1615,22 @@
                             <label class="ranura-etiqueta" for="perfilMasterComportamiento">Comportamiento en combate</label>
                             <textarea id="perfilMasterComportamiento" rows="4"></textarea>
                         </div>
+                        <!-- Personaje: notas y perfil psicológico (campos notas y recetasProfesion; pintarNotasPerfil) -->
+                        <details class="ranura-desplegable solo-personaje" id="detallesNotasPj">
+                            <summary><span class="ranura-icono" data-icono="diario"></span><span class="ranura-etiqueta">Notas y perfil psicológico</span><span class="ranura-resumen"></span></summary>
+                            <div class="ranura-cuerpo">
+                                <div class="ranura ranura-alta">
+                                    <span class="ranura-icono" data-icono="diario"></span>
+                                    <label class="ranura-etiqueta" for="perfilMasterNotas">Notas</label>
+                                    <textarea id="perfilMasterNotas" rows="4"></textarea>
+                                </div>
+                                <div class="ranura ranura-alta">
+                                    <span class="ranura-icono" data-icono="personaje"></span>
+                                    <label class="ranura-etiqueta" for="perfilMasterPerfilPsicologico">Perfil psicológico</label>
+                                    <textarea id="perfilMasterPerfilPsicologico" rows="4"></textarea>
+                                </div>
+                            </div>
+                        </details>
 
                         <!-- Inventario, baúl y objetos clave (pintarObjetosPerfil): sin acciones ni restricciones de zona -->
                         <details class="ranura-desplegable">
@@ -1725,6 +1766,12 @@
                                 <label class="ranura-etiqueta" for="objetoEquipoDanno">Daño</label>
                                 <input type="number" id="objetoEquipoDanno" min="0" value="0">
                             </div>
+                            <!-- Instrumento (instrumentos.js): no ataca; convence con Carisma a varios objetivos a la vez -->
+                            <div class="ranura" data-equipo="instrumento" title="Objetivos a los que puede convencer a la vez: cuanto mejor el instrumento, más">
+                                <span class="ranura-icono" data-icono="tocarInstrumento"></span>
+                                <label class="ranura-etiqueta" for="objetoObjetivos">Objetivos</label>
+                                <input type="number" id="objetoObjetivos" min="1" max="20" value="1">
+                            </div>
                             <div class="ranura" data-equipo="escudo">
                                 <span class="ranura-icono" data-icono="escudo"></span>
                                 <label class="ranura-etiqueta" for="objetoEquipoDefensa">Defensa</label>
@@ -1740,18 +1787,14 @@
                                 <label class="ranura-etiqueta" for="objetoEquipoPenalizacion">Pen. Atletismo</label>
                                 <input type="number" id="objetoEquipoPenalizacion" min="0" value="0">
                             </div>
-                            <div class="ranura" data-equipo="arma accesorio" title="Una reliquia tiene habilidades con enfriamiento; se editan en la tarjeta del arma o del accesorio">
+                            <div class="ranura" data-equipo="arma accesorio cinturon" title="Una reliquia tiene habilidades con enfriamiento; se editan en la tarjeta del arma o del accesorio">
                                 <span class="ranura-icono" data-icono="reliquia"></span>
                                 <label class="ranura-etiqueta" for="objetoEsReliquia">Es reliquia</label>
                                 <input type="checkbox" id="objetoEsReliquia">
                             </div>
-                            <!-- Cinturón (cinturon.js): inventario propio de pociones, cristales y arrojadizas -->
-                            <div class="ranura" data-equipo="accesorio" title="Guarda pociones, cristales y armas arrojadizas, una unidad por hueco">
-                                <span class="ranura-icono" data-icono="cinturon"></span>
-                                <label class="ranura-etiqueta" for="objetoEsCinturon">Es cinturón</label>
-                                <input type="checkbox" id="objetoEsCinturon">
-                            </div>
-                            <div class="ranura" data-equipo="accesorio" title="Huecos del cinturón">
+                            <!-- Cinturón (cinturon.js): inventario propio de pociones, cristales y arrojadizas. Se elige como
+                                 tipo "Cinturón" en la rejilla, pero se guarda como accesorio con `cinturon` -->
+                            <div class="ranura" data-equipo="cinturon" title="Huecos del cinturón: pociones, cristales y armas arrojadizas, una unidad por hueco">
                                 <span class="ranura-icono" data-icono="inventario"></span>
                                 <label class="ranura-etiqueta" for="objetoHuecosCinturon">Huecos</label>
                                 <input type="number" id="objetoHuecosCinturon" min="1" max="30" value="3">
@@ -1819,6 +1862,13 @@
                             <label class="ranura-etiqueta" for="objetoPuntosCristal">Puntos guardados</label>
                             <input type="number" id="objetoPuntosCristal" min="0" max="999" value="0">
                         </div>
+                        <!-- No hace daño (cargarObjeto): ni daño fijo, ni elemental, ni bonificador a distancia; solo lleva sus
+                             estados o la poción con la que se impregne (dardos) -->
+                        <div class="ranura" id="filaSinDanno" data-campos="arrojadiza" title="Sin daño ni bonificador a distancia: solo lleva sus estados o la poción con la que se impregne">
+                            <span class="ranura-icono" data-icono="pocion"></span>
+                            <label class="ranura-etiqueta" for="objetoSinDanno">No hace daño</label>
+                            <input type="checkbox" id="objetoSinDanno">
+                        </div>
                         <div class="ranura" data-campos="arrojadiza" title="Se le suma el bonificador de daño a distancia">
                             <span class="ranura-icono" data-icono="fisico"></span>
                             <label class="ranura-etiqueta" for="objetoDanno">Daño fijo</label>
@@ -1844,6 +1894,11 @@
 
                         <!-- Estados que provoca o cura (comida, poción y arrojadiza), varios; crearEditorEstadosAlAcertar sin
                              probabilidad. Los de la comida duran hasta el descanso corto (sin turnos); la arrojadiza no cura -->
+                        <!-- Cristal: apoyo (apoyo.js, crearEditorApoyo) que se aplica quien pulse el pop-up al usarlo -->
+                        <details class="ranura-desplegable" id="detallesApoyoObjeto" data-campos="cristal">
+                            <summary><span class="ranura-icono" data-icono="apoyo"></span><span class="ranura-etiqueta">Apoyo al pulsar</span><span class="ranura-resumen"></span></summary>
+                            <div class="ranura-cuerpo editor-apoyo"></div>
+                        </details>
                         <details class="ranura-desplegable" id="detallesEstadoObjeto" data-campos="comida pocion arrojadiza">
                             <summary><span class="ranura-icono" data-icono="veneno"></span><span class="ranura-etiqueta">Estados</span><span class="ranura-resumen"></span></summary>
                             <div class="ranura-cuerpo editor-estados-acertar"></div>
@@ -2120,6 +2175,37 @@
     </div>
     <input type="file" id="filePaqueteMaster" accept=".json" hidden>
 
+    <!-- Tirada de Carisma: a quién va o si es general (elegirObjetivoCarisma en interfaz.js); con objetivo solo la ven
+         él y quien tira -->
+    <div class="modal fade modal-sao" id="modalObjetivoCarisma" tabindex="-1" aria-labelledby="modalObjetivoCarismaLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalObjetivoCarismaLabel">Tirada de Carisma</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="form-sao form-objetivo-carisma">
+                        <div class="ranura ranura-alta">
+                            <span class="ranura-icono" data-icono="convencido"></span>
+                            <label class="ranura-etiqueta" for="emocionCarisma">Qué emoción quieres encender o apagar</label>
+                            <textarea id="emocionCarisma" rows="2" maxlength="200" placeholder=""></textarea>
+                        </div>
+                        <p class="pista-form">Solo sale en la notificación si le convence.</p>
+                        <p class="aviso-zona aviso-peligro" id="avisoObjetivoCarisma" aria-live="polite"></p>
+                        <div id="bloqueObjetivoCarisma">
+                            <p class="titulo-objetivo-carisma">A quién</p>
+                            <div class="lista-objetos lista-objetivo-carisma" id="listaObjetivoCarisma" aria-label="Objetivo"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao aceptar" id="btnAceptarObjetivoCarisma" title="Tirar" aria-label="Tirar"></button>
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade modal-sao" id="modalConfirmar" tabindex="-1" aria-labelledby="modalConfirmarLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -2284,6 +2370,13 @@
                                 <ul id="listaModsArte" class="mods-equipo"></ul>
                                 <button type="button" id="btnAnadirModArte" class="btn-anadir-ranura" title="Añadir modificador" aria-label="Añadir modificador">+</button>
                             </div>
+                        </details>
+
+                        <!-- Apoyo (apoyo.js, crearEditorApoyo): mejoras o penalizaciones que se aplica quien pulse el pop-up del
+                             arte (activas al usarlas, pasivas al mostrarlas) -->
+                        <details class="ranura-desplegable" id="detallesApoyoArte">
+                            <summary><span class="ranura-icono" data-icono="apoyo"></span><span class="ranura-etiqueta">Apoyo al pulsar</span><span class="ranura-resumen"></span></summary>
+                            <div class="ranura-cuerpo editor-apoyo"></div>
                         </details>
 
                         <!-- Activa: qué usa (parte del cuerpo o armas) -->

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vista previa del importador</title>
+<!-- Demo suelta (no forma parte de la app) de la vista previa de Importar del máster (#modalImportarMaster) con más
+     información en objetos y artes y un resumen de una línea en personajes y NPC. Dos propuestas: A (líneas de texto,
+     lo que hay ahora en interfazPaqueteMaster.js) y B (fichas). Datos inventados.
+     Necesita servidor (módulos ES): npx http-server y abrir /tests/demoImportar.html -->
+<link rel="icon" href="../imgs/atletismo_on.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/main.css">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+    body { background: #FBFBFB; padding: 16px; }
+    .demo-nota { max-width: 800px; margin: 0 auto 12px; color: #5a5a5a; font-size: 13px; }
+    .demo-nota h1 { font-size: 22px; font-weight: normal; margin: 0 0 4px; color: #4D4D4D; }
+    /* Las dos propuestas una al lado de la otra (una debajo de otra en pantallas estrechas) */
+    .demo-columnas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1600px; margin: 0 auto; }
+    @media (max-width: 1024px) { .demo-columnas { grid-template-columns: 1fr; } }
+    .demo-titulo { text-align: center; color: #4D4D4D; font-size: 18px; margin: 0 0 6px; }
+    .demo-ventana { position: static; display: block; }
+    .demo-ventana .modal-dialog { max-width: none; margin: 0; }
+    /* Propuesta B: los valores como fichas grises pequeñas en lugar de una línea de texto */
+    .fichas-importar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+    .ficha-importar { padding: 1px 8px; border-radius: 999px; background: #f4f4f4; color: #5a5a5a; font-size: 12px; }
+    .ficha-importar.apoyo { background: #27ae60; color: #FBFBFB; }
+    .ficha-importar.penalizacion { background: #c0392b; color: #FBFBFB; }
+</style>
+</head>
+<body>
+<div class="demo-nota">
+    <h1>Vista previa del importador</h1>
+    Objetos y artes con su icono por tipo, el detalle y la descripción en dos líneas como mucho. Personajes y NPC en
+    una sola línea recortada (para ver más se editan). A la izquierda la propuesta A (líneas de texto) y a la derecha
+    la B (fichas), con los mismos datos.
+</div>
+
+<div class="demo-columnas">
+    <section><h2 class="demo-titulo">A · Líneas</h2><div class="demo-hueco" data-propuesta="A"></div></section>
+    <section><h2 class="demo-titulo">B · Fichas</h2><div class="demo-hueco" data-propuesta="B"></div></section>
+</div>
+
+<script type="module">
+import { iconoSao } from "../scripts/iconos.js";
+import { escaparHtml as e } from "../scripts/html.js";
+
+/* Cada fila: icono, nombre, si ya existe, la línea de tipo y las de detalle (A) o las fichas (B), y la descripción */
+const APARTADOS = [
+    { clave: "objetos", etiqueta: "Objetos comunes", icono: "inventario", filas: [
+        { icono: "espada", nombre: "Espada de Kobold", tipo: "Espada · Armas · Piso 1",
+          detalle: ["daño 6", "una mano", "+2 fuego", "al acertar: Hemorragia 2 · 3 turnos · 40 %", "+1 Combate"],
+          descripcion: "Hoja corta y mellada que llevan los kobolds del primer piso. Se calienta al golpear." },
+        { icono: "instrumento_grande", nombre: "Arpa del bardo errante", tipo: "Instrumento a dos manos · Instrumentos · Piso 2", existe: true,
+          detalle: ["4 objetivos", "dos manos", "+2 Carisma"],
+          descripcion: "Convence hasta a cuatro a la vez. Tirada: dado alto + Inteligencia + Carisma, contra la Perspicacia." },
+        { icono: "instrumento", nombre: "Laúd de taberna", tipo: "Instrumento · Instrumentos · Piso 1",
+          detalle: ["2 objetivos", "una mano"], descripcion: "" },
+        { icono: "cinturon", nombre: "Cinturón de alquimista", tipo: "Cinturón · Cinturones · Piso 1",
+          detalle: ["cinturón: 4 huecos", "+1 Percepción"], descripcion: "Cuatro bolsillos acolchados para frascos." },
+        { icono: "armadura", nombre: "Cota de anillas", tipo: "Armadura media · Armaduras · Piso 2",
+          detalle: ["armadura 4", "−3 Atletismo", "res. fuego 2"], descripcion: "" },
+        { icono: "arrojadiza", nombre: "Dardo somnífero", tipo: "Arma arrojadiza · Armas arrojadizas · Sin piso",
+          detalle: ["No hace daño", "Impregnada: Somnífero: Dormido (2 turnos)"],
+          descripcion: "No hace daño: solo lleva la poción con la que se impregna. Se lanza con una mano libre." },
+        { icono: "cristal", nombre: "Cristal de valor", tipo: "Cristal · Cristales · Piso 1",
+          detalle: ["Se usa con una mano libre"], apoyo: ["+2 Combate (2 turnos)", "+2 Defensa (2 turnos)"],
+          descripcion: "Al romperlo, una luz dorada envuelve al grupo." }
+    ] },
+    { clave: "artes", etiqueta: "Catálogo de artes de la sala", icono: "artes", filas: [
+        { icono: "instrumento", nombre: "Balada de guerra", tipo: "Activa · 1 PA · Instrumento",
+          detalle: ["Usa: Instrumento o Instrumento a dos manos"], apoyo: ["+3 Combate (hasta el descanso corto)", "+2 Defensa (hasta el descanso corto)"],
+          requisitos: "Requisitos: Carisma ≥ 15 · Instrumento", descripcion: "Una melodía que enciende la sangre de tus aliados." },
+        { icono: "instrumento", nombre: "Nana disonante", tipo: "Activa · 1 PA · Instrumento",
+          detalle: ["Usa: Instrumento"], penalizacion: ["Dormido (2 turnos)", "−2 Percepción (2 turnos)"],
+          requisitos: "Requisitos: Carisma ≥ 20", descripcion: "Los enemigos que la oyen dan cabezadas." },
+        { icono: "espada", nombre: "Golpe horizontal", tipo: "Activa · 1 PA · Espada", existe: true,
+          detalle: ["Usa: Espada", "Daño: arma + CaC + 4", "Al acertar: Hemorragia 2 · 3 turnos"],
+          requisitos: "Requisitos: Espada · Combate ≥ 7", descripcion: "No falla ni se bloquea, +4 de daño." },
+        { icono: "artePasiva", nombre: "Aura motivadora", tipo: "Pasiva · Carisma",
+          detalle: ["Sin modificadores"], apoyo: ["Área · +5 Combate (1 turno)", "+5 Atletismo (1 turno)"],
+          requisitos: "Requisitos: Carisma ≥ 15 · Nivel ≥ 46", descripcion: "Todos a 20 pies del usuario obtienen +5 a Combate y Atletismo." }
+    ] },
+    { clave: "npc", etiqueta: "NPC del compendio", icono: "compendio", filas: [
+        { icono: "compendio", nombre: "Lobo de las praderas", tipo: "NPC · LV 4 · Piso 1", resumen: "PV 22 · Def 13 · Colmillos · 1 artes · 2 objetos" },
+        { icono: "jefe", nombre: "Illfang el señor kobold", tipo: "Jefe · LV 15 · Piso 1", existe: true, resumen: "PV 480 · Def 18 · 3 fases · Hacha de hueso · 4 artes · 6 objetos" },
+        { icono: "sonarDespierto", nombre: "La que canta en el pozo", tipo: "Pesadilla", resumen: "PV 60 · Def 15 · Sin arma · 2 artes · 0 objetos" }
+    ] },
+    { clave: "personajes", etiqueta: "Personajes", icono: "personaje", filas: [
+        { icono: "personaje", nombre: "Agil", tipo: "Personaje · LV 18", resumen: "PV 32 · Def 17 · Hacha de guerra · 3 artes · 9 objetos" }
+    ] }
+];
+
+const decisiones = (fila, i, propuesta) => (fila.existe ? ["Sustituir", "Nuevo", "Descartar"] : ["Nuevo", "Descartar"])
+    .map((d, j) => `<label class="casilla-tipo"><input type="radio" name="d${propuesta}${i}" ${j === 0 ? "checked" : ""}> ${d}</label>`).join("");
+
+function fila(f, i, propuesta) {
+    const lineas = [];
+    if (f.resumen) {
+        lineas.push(`<div class="objeto-detalle">${e(f.tipo)}</div>`, `<div class="objeto-detalle detalle-una-linea" title="${e(f.resumen)}">${e(f.resumen)}</div>`);
+    } else if (propuesta === "A") {
+        lineas.push(`<div class="objeto-detalle">${e(f.tipo)}</div>`);
+        const apoyo = f.apoyo ? `Apoyo: ${f.apoyo.join(", ")}` : f.penalizacion ? `Apoyo: ${f.penalizacion.join(", ")}` : "";
+        lineas.push(`<div class="objeto-detalle">${e([...f.detalle, apoyo].filter(Boolean).join(" · "))}</div>`);
+        if (f.requisitos) lineas.push(`<div class="objeto-detalle">${e(f.requisitos)}</div>`);
+    } else {
+        lineas.push(`<div class="objeto-detalle">${e(f.tipo)}</div>`);
+        lineas.push(`<div class="fichas-importar">${f.detalle.map(t => `<span class="ficha-importar">${e(t)}</span>`).join("")}
+            ${(f.apoyo ?? []).map(t => `<span class="ficha-importar apoyo">${e(t)}</span>`).join("")}
+            ${(f.penalizacion ?? []).map(t => `<span class="ficha-importar penalizacion">${e(t)}</span>`).join("")}</div>`);
+        if (f.requisitos) lineas.push(`<div class="objeto-detalle">${e(f.requisitos)}</div>`);
+    }
+    return `<div class="fila-objeto fila-importar">
+        <span class="objeto-icono">${iconoSao(f.icono)}</span>
+        <div class="objeto-info">
+            <div class="objeto-cabecera"><span class="objeto-nombre">${e(f.nombre)}</span>
+                ${f.existe ? `<span class="objeto-cantidad marca-existe">Ya existe</span>` : ""}</div>
+            ${lineas.join("")}
+            ${f.descripcion ? `<div class="objeto-descripcion descripcion-recortada">${e(f.descripcion)}</div>` : ""}
+        </div>
+        <div class="objeto-acciones">
+            <span class="fichas-modo-estado" role="radiogroup" aria-label="Qué hacer">${decisiones(f, i, propuesta)}</span>
+            <button type="button" class="btn-objeto" title="Ver o editar antes de importar">${iconoSao("editar")}</button>
+        </div>
+    </div>`;
+}
+
+/* Una ventana como #modalImportarMaster; la lista lleva form-sao, como en la app (interfazPaqueteMaster.js) */
+function ventana(propuesta) {
+    return `<div class="modal-sao demo-ventana">
+        <div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Importar</h5></div>
+            <div class="modal-body">
+                <p class="aviso-zona">Se importarán 14 de 15. Revisa cada fila: lo que ya tienes sale marcado y de serie se sustituye.</p>
+                <div class="lista-apartados-paquete form-sao">${apartados(propuesta)}</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-modal-sao cancelar" title="Cancelar" aria-label="Cancelar">${iconoSao("cancelar")}</button>
+                <button type="button" class="btn-modal-sao aceptar" title="Importar" aria-label="Importar">${iconoSao("aceptar")}</button>
+            </div>
+        </div></div>
+    </div>`;
+}
+
+function apartados(propuesta) {
+    let i = 0;
+    return APARTADOS.map(a => `
+        <details class="ranura-desplegable" open>
+            <summary><span class="ranura-icono">${iconoSao(a.icono)}</span><span class="ranura-etiqueta">${e(a.etiqueta)} (${a.filas.length})</span><span class="ranura-resumen">${a.filas.length} nuevas</span></summary>
+            <div class="ranura-cuerpo"><div class="lista-objetos">${a.filas.map(f => fila(f, i++, propuesta)).join("")}</div>
+                <div class="botones-ranura"><button type="button" class="btn-pastilla-sao">Todo: nuevo</button><button type="button" class="btn-pastilla-sao">Todo: descartar</button></div></div>
+        </details>`).join("");
+}
+document.querySelectorAll(".demo-hueco").forEach(hueco => { hueco.innerHTML = ventana(hueco.dataset.propuesta); });
+</script>
+</body>
+</html>

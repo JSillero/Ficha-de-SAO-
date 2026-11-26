@@ -712,6 +712,34 @@ GLIFOS.lanzarCuchillo = lanzando(GLIFOS.cuchillo);
 GLIFOS.lanzarLanza = lanzando(GLIFOS.lanza);
 GLIFOS.recogerCuchillo = recogiendo(GLIFOS.cuchillo);
 GLIFOS.recogerLanza = recogiendo(GLIFOS.lanza);
+/* Instrumentos (instrumentos.js): laúd (una mano) y arpa (dos manos); tocar = nota musical con ondas */
+GLIFOS.instrumento = enDiagonal(`
+        <rect class="p" x="46.5" y="10" width="7" height="40" rx="2"/>
+        <rect class="s" x="43" y="8" width="14" height="9" rx="3"/>
+        <ellipse class="p" cx="50" cy="66" rx="20" ry="22"/>
+        <path class="s" d="M50 44A20 22 0 0 1 50 88Z"/>
+        <circle class="f" cx="50" cy="62" r="6"/>
+        <rect class="f" x="42" y="76" width="16" height="3" rx="1"/>`);
+GLIFOS.instrumento_grande = `
+        <path class="p" d="M26 84V22C26 16 30 12 36 14C52 18 66 30 74 46L80 60H70C64 46 52 34 34 28V84Z"/>
+        <path class="s" d="M70 60H80L84 70H24V62H66Z"/>
+        <rect class="p" x="22" y="78" width="16" height="8" rx="2"/>
+        <path class="t o" style="stroke-width:2.5" d="M38 32V62M46 36V62M54 42V62M62 50V62"/>`;
+GLIFOS.tocarInstrumento = `
+        <path class="p" d="M40 22L70 16V62C70 68 64 72 58 72C52 72 48 68 48 63C48 58 52 54 58 54C60 54 62 54 63 55V30L47 33V68C47 74 41 78 35 78C29 78 25 74 25 69C25 64 29 60 35 60C37 60 39 60 40 61Z"/>
+        <path class="s" d="M40 22L70 16V26L40 32Z"/>
+        <path class="t o" style="stroke-width:4" d="M78 34Q84 42 78 50M84 28Q94 42 84 56"/>`;
+/* Convencido (estado): bocadillo con una marca de visto */
+GLIFOS.convencido = `
+        <path class="p" d="M20 24H80C84 24 86 26 86 30V62C86 66 84 68 80 68H46L30 82V68H20C16 68 14 66 14 62V30C14 26 16 24 20 24Z"/>
+        <path class="s" d="M50 24H80C84 24 86 26 86 30V62C86 66 84 68 80 68H50Z"/>
+        <path class="tf" style="stroke-width:7" d="M34 46L45 56L66 36"/>`;
+/* Apoyo (apoyo.js): mejora o penalización que se aplica al pulsarla en el pop-up: silueta con flechas arriba y abajo */
+GLIFOS.apoyo = `
+        <circle class="p" cx="40" cy="36" r="11"/>
+        <path class="p" d="M24 80C24 64 31 54 40 54C49 54 56 64 56 80Z"/>
+        <polygon class="p" points="74,14 86,30 78,30 78,46 70,46 70,30 62,30"/>
+        <polygon class="s" points="74,86 86,70 78,70 78,54 70,54 70,70 62,70"/>`;
 
 export function iconoSao(clave) {
     const glifo = GLIFOS[clave] ?? GLIFOS.elemental;

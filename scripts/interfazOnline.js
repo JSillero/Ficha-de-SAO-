@@ -865,17 +865,22 @@ export function abrirAnadirAmigo() {
         ctx.aviso("Añadir amigo", [AVISO_SIN_SALA]);
         return;
     }
+    if (ctx.personaje().esNpc) {
+        ctx.aviso("Añadir amigo", ["Los NPC no pueden tener amigos."]);
+        return;
+    }
     el("avisoAnadirAmigo").textContent = "";
     pintarAnadirAmigo();
     abrir("modalAnadirAmigo");
 }
 
-/* Personajes de la sala que se pueden añadir: no ocultos, no esta pestaña y que aún no son amigos */
+/* Personajes de la sala que se pueden añadir: no ocultos, no esta pestaña, ni NPC (jefes y pesadillas incluidos)
+   ni mascotas, y que aún no son amigos */
 const enviadas = new Set();
 function pintarAnadirAmigo() {
     const candidatos = servicio.getPersonajesSala()
         .filter(p => p.instancia !== servicio.instanciaActual() && p.instancia !== getInstancia()
-            && !p.oculto && !p.mascota && p.nombre && !esAmigo(p.jugador, p.nombre));
+            && !p.oculto && !p.mascota && !p.npc && !p.jefe && !p.pesadilla && p.nombre && !esAmigo(p.jugador, p.nombre));
     el("listaAnadirAmigo").innerHTML = candidatos.length ? candidatos.map(p => `
         <div class="fila-online" data-instancia="${escaparHtml(p.instancia)}">
             <span class="nombre-online">${escaparHtml(p.nombre)}</span>
@@ -931,6 +936,11 @@ function inicializarSocial() {
         const instancia = e.target.closest('button[data-accion="solicitar"]')?.closest("[data-instancia]")?.dataset.instancia;
         if (!instancia) return;
         reproducir("click");
+        const otroPj = servicio.getPersonajesSala().find(p => p.instancia === instancia);
+        if (ctx.personaje().esNpc || otroPj?.npc || otroPj?.jefe || otroPj?.pesadilla) {
+            el("avisoAnadirAmigo").textContent = "Los NPC no pueden tener amigos.";
+            return;
+        }
         // Otro personaje del máster: se hacen amigos directamente (un evento propio no le llega a esta pestaña)
         if (esDeEstaPestana(instancia)) {
             const uid = servicio.getEstado().usuario?.uid;
@@ -964,6 +974,11 @@ function inicializarSocial() {
             return;
         }
         const destino = personajeDe(para);
+        // Un NPC (o jefe o pesadilla) no tiene amigos: se rechaza sin preguntar
+        if (destino?.esNpc) {
+            emitirPrivado("amistadRespuesta", { para: evento.instancia, aceptada: false }, como(para)).catch(() => { /* sin conexión */ });
+            return;
+        }
         mostrarSolicitud({
             titulo: "Solicitud de amistad",
             texto: destino !== ctx.personaje()
@@ -1709,11 +1724,19 @@ let estadoGrupoPendiente = null;
 
 /** Modo máster: estado de uno de sus personajes que no está en la ficha (p. ej. al empezar el turno a la vez) */
 export function publicarEstadoDe(id, datos) {
-    servicio.publicarEstadoGrupo({ ...datos, id }).catch(error => console.warn("No se pudo publicar el estado en el grupo:", error));
+    servicio.publicarEstadoGrupo(paraGrupo({ ...datos, id }, datos.npc)).catch(error => console.warn("No se pudo publicar el estado en el grupo:", error));
 }
 
-/** La ficha avisa de su estado (en cada actualizarTodo): { vida, pa (fracciones), nivel, estados } */
-export function avisarEstadoGrupo(datos) {
+/* Estados que los compañeros de grupo no ven (sí el máster, en el estado de la sala), salvo en un NPC */
+const ESTADOS_OCULTOS_AL_GRUPO = ["convencido"];
+const paraGrupo = (datos, esNpc) => (esNpc || !Array.isArray(datos.estados) ? datos
+    : { ...datos, estados: datos.estados.filter(clave => !ESTADOS_OCULTOS_AL_GRUPO.includes(clave)) });
+
+/** La ficha avisa de su estado (en cada actualizarTodo): { vida, pa (fracciones), nivel, estados }. esNpc: si es un
+    NPC, el grupo ve también los estados ocultos (ESTADOS_OCULTOS_AL_GRUPO) */
+export function avisarEstadoGrupo(datosCompletos, { esNpc = false } = {}) {
+    const datos = datosCompletos;
+    const datosGrupo = paraGrupo(datosCompletos, esNpc);
     // Tu fila del grupo y los colores de los NPC (dependen de tu nivel) se repintan ya
     estadoPropioHud = datos;
     if (ctx) {
@@ -1725,10 +1748,10 @@ export function avisarEstadoGrupo(datos) {
     if (estadoGrupoPendiente && estadoGrupoPendiente.id !== datos.id) {
         servicio.publicarEstadoGrupo(estadoGrupoPendiente).catch(() => { /* sin conexión */ });
     }
-    estadoGrupoPendiente = datos;
+    estadoGrupoPendiente = datosGrupo;
     temporizadorEstadoGrupo = setTimeout(() => {
         estadoGrupoPendiente = null;
-        servicio.publicarEstadoGrupo(datos).catch(error => console.warn("No se pudo actualizar tu estado en el grupo:", error));
+        servicio.publicarEstadoGrupo(datosGrupo).catch(error => console.warn("No se pudo actualizar tu estado en el grupo:", error));
         // El máster de la sala lo ve en su cabecera (también iniciativa)
         servicio.publicarEstadoSala(datos).catch(error => console.warn("No se pudo publicar tu estado en la sala:", error));
     }, RETARDO_ESTADO_GRUPO_MS);

@@ -7,6 +7,9 @@ import Modificador, { cargarModificador } from "./modificador.js";
  * - manos: 2 ocupa las dos manos y gasta las acciones de ambos brazos.
  * - lanzable: se puede lanzar (botón Lanzar de la tarjeta): sale de la mano a pj.armasLanzadas hasta recogerla.
  * - fuego: arma de fuego (armasFuego.js): dispara balas de su cargador; no la usan las artes ni admite pociones.
+ * - instrumento: instrumento musical (instrumentos.js): no ataca; su "ataque" es una tirada de Carisma + Inteligencia
+ *   para convencer a varios objetivos a la vez (Equipamiento.objetivos). No admite pociones; las artes de instrumento
+ *   lo usan sin sumar daño de arma.
  */
 export const ARMAS = {
     cuchillo: { etiqueta: "Cuchillo", manos: 1, caracteristica: "reflejos", dado: 1, lanzable: true },
@@ -23,7 +26,10 @@ export const ARMAS = {
     otros: { etiqueta: "Otros", manos: 1, caracteristica: "mejor", dado: 1 },
     // Armas de fuego (armasFuego.js): tirada = dado + Inteligencia + Percepción; daño = arma + bala
     arma_fuego: { etiqueta: "Arma de fuego", manos: 1, caracteristica: "inteligencia", dado: 1, fuego: true },
-    arma_fuego_larga: { etiqueta: "Arma de fuego larga", manos: 2, caracteristica: "inteligencia", dado: 1, fuego: true }
+    arma_fuego_larga: { etiqueta: "Arma de fuego larga", manos: 2, caracteristica: "inteligencia", dado: 1, fuego: true },
+    // Instrumentos (instrumentos.js): tirada = dado + Inteligencia + Carisma; a dos manos, dado alto
+    instrumento: { etiqueta: "Instrumento", manos: 1, caracteristica: "inteligencia", dado: 1, instrumento: true },
+    instrumento_grande: { etiqueta: "Instrumento a dos manos", manos: 2, caracteristica: "inteligencia", dado: 2, instrumento: true }
 };
 
 /* Elementos (claves de TIPOS_DANNO en estados.js): resistencias de la armadura y daño elemental de las armas */
@@ -47,8 +53,14 @@ export const TIPOS_DOS_MANOS =Object.keys(ARMAS).filter(tipo => ARMAS[tipo].mano
 export const TIPOS_ESCUDO = Object.keys(ARMAS).filter(tipo => ARMAS[tipo].escudo);
 export const TIPOS_LANZABLES = Object.keys(ARMAS).filter(tipo => ARMAS[tipo].lanzable);
 export const TIPOS_ARMA_FUEGO = Object.keys(ARMAS).filter(tipo => ARMAS[tipo].fuego);
-/* Armas de ataque que pueden usar las artes y los efectos con daño de arma (no escudos ni armas de fuego) */
-export const TIPOS_ARMA_CAC = Object.keys(ARMAS).filter(tipo => !ARMAS[tipo].escudo && !ARMAS[tipo].fuego);
+export const TIPOS_INSTRUMENTO = Object.keys(ARMAS).filter(tipo => ARMAS[tipo].instrumento);
+/* Armas de ataque que pueden usar las artes y los efectos con daño de arma (no escudos, armas de fuego ni instrumentos) */
+export const TIPOS_ARMA_CAC = Object.keys(ARMAS).filter(tipo => !ARMAS[tipo].escudo && !ARMAS[tipo].fuego && !ARMAS[tipo].instrumento);
+/* Máximo de objetivos de un instrumento */
+export const MAX_OBJETIVOS_INSTRUMENTO = 20;
+
+/** ¿Es un instrumento? (equipo o tipo) */
+export const esInstrumento = (equipo) => Boolean(ARMAS[typeof equipo === "string" ? equipo : equipo?.tipo]?.instrumento);
 
 /* Límites de las armas de fuego (para que el personaje quepa en un documento de la nube) */
 export const MAX_DISPAROS = 20;
@@ -104,6 +116,8 @@ export default class Equipamiento {
         this.balas = [];
         this.balasInfinitas = false;
         this.dannoBala = 0;
+        // Instrumento (instrumentos.js): objetivos a los que puede convencer a la vez
+        this.objetivos = 1;
     }
 
     esEscudo() {
@@ -129,6 +143,8 @@ export default class Equipamiento {
             "otros",
             "arma_fuego",
             "arma_fuego_larga",
+            "instrumento",
+            "instrumento_grande",
             // Armaduras
             "pesada",
             "media",
@@ -231,5 +247,6 @@ export function cargarEquipamiento(datos) {
     if (!Array.isArray(equipo.balas)) equipo.balas = [];
     equipo.balasInfinitas = Boolean(equipo.balasInfinitas);
     equipo.dannoBala = Math.max(0, Math.floor(Number(equipo.dannoBala) || 0));
+    equipo.objetivos = Math.max(1, Math.min(MAX_OBJETIVOS_INSTRUMENTO, Math.floor(Number(equipo.objetivos) || 1)));
     return equipo;
 }

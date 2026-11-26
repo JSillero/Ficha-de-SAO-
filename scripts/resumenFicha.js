@@ -158,8 +158,8 @@ export function crearResumenFicha(pj, textos) {
         .filter(([, item]) => item?.tipo)
         .map(([ranura, item]) => ({
             ranura,
-            nombre: item.nombre?.trim() || textos.etiquetaTipoEquipo(item.tipo),
-            tipo: textos.etiquetaTipoEquipo(item.tipo),
+            nombre: item.nombre?.trim() || textos.etiquetaTipoEquipo(item.tipo, item),
+            tipo: textos.etiquetaTipoEquipo(item.tipo, item),
             valores: textos.valoresEquipo(item),
             modificadores: textos.textoModificadores(item.modificadores),
             descripcion: item.descripcion ?? "",

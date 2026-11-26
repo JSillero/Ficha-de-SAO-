@@ -6585,6 +6585,138 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     margin-top: 4px;
 }
 
+/* Vista previa (infoFila en interfazPaqueteMaster.js): personajes y NPC en una sola línea recortada; la descripción de
+   objetos y artes, como mucho dos líneas; los objetos de una receta con su icono */
+.fila-importar .detalle-una-linea {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Propuesta B (tests/demoImportar.html): los valores como fichas grises; el apoyo en verde (mejora) o rojo
+   (penalización) */
+.fichas-importar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+}
+
+.ficha-importar {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #f4f4f4;
+    color: #5a5a5a;
+    font-size: 12px;
+}
+
+.ficha-importar.apoyo {
+    background: #27ae60;
+    color: #FBFBFB;
+}
+
+.ficha-importar.penalizacion {
+    background: #c0392b;
+    color: #FBFBFB;
+}
+
+.fila-importar .descripcion-recortada {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.objetos-receta-importar .btn-pastilla-sao {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.objetos-receta-importar .btn-pastilla-sao .icono-sao {
+    width: 18px;
+    height: 18px;
+}
+
+/* Ranura desplegable que no aplica por otra opción (p. ej. Daño elemental de una arrojadiza que no hace daño) */
+.form-sao .ranura-desplegable.desactivada {
+    opacity: 0.5;
+}
+
+/* Aviso de algo que no se podría llevar (pintarEquipoPjPerfil: la armadura resta más Atletismo del que tiene) */
+.modal-sao .aviso-zona.aviso-peligro {
+    color: #c0392b;
+    font-weight: 600;
+}
+
+/* Tirada de Carisma (#modalObjetivoCarisma, elegirObjetivoCarisma en interfaz.js): la emoción y, debajo, una lista
+   vertical de objetivos (filas de objeto pulsables; la elegida con borde dorado y su icono activo) */
+.form-objetivo-carisma {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.form-objetivo-carisma .aviso-zona:empty {
+    display: none;
+}
+
+.titulo-objetivo-carisma {
+    margin: 4px 0 0;
+    font-size: 14px;
+    color: #666;
+}
+
+.lista-objetivo-carisma {
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 2px;
+}
+
+.modal-sao .fila-objetivo-carisma {
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.1s;
+}
+
+.modal-sao .fila-objetivo-carisma .objeto-info {
+    display: flex;
+    flex-direction: column;
+}
+
+.modal-sao .fila-objetivo-carisma:hover {
+    border-color: #c9c9c9;
+}
+
+.modal-sao .fila-objetivo-carisma:focus-visible {
+    outline: none;
+    border-color: #EBA601;
+}
+
+.modal-sao .fila-objetivo-carisma[aria-pressed="true"] {
+    border-color: #EBA601;
+}
+
+.modal-sao .fila-objetivo-carisma[aria-pressed="true"] .icono-sao {
+    --fondo: #FBFBFB;
+    --glifo: #EBA601;
+}
+
+.modal-sao .fila-objetivo-carisma:active {
+    transform: scale(0.99);
+}
+
+/* Editor del apoyo (crearEditorApoyo en interfaz.js) */
+.editor-apoyo {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 @media (max-width: 600px) {
     .fila-importar {
         flex-wrap: wrap;

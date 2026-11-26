@@ -13,13 +13,15 @@ import { gastarEstricto } from "./objetos.js";
 import { calcularDannoAtaque, dannoElementalArma } from "./ataque.js";
 import { cargarEstadosAlAcertar, anadirEstadosAlGolpe } from "./estadosAlAcertar.js";
 import { partesExtra, partesDeEquipoNpc, PARTE_DE_MANO, esPesadilla } from "./npc.js";
+import { cargarApoyo } from "./apoyo.js";
 
 /* Ranura del arma con la que se usa un arte: una mano, o en un NPC "parte:<id>" (sus partes que no son brazos) */
 const itemDeRanura = (pj, ranura) => (ranura?.startsWith("parte:")
     ? partesExtra(pj).find(parte => parte.id === ranura.slice(6))?.equipo ?? null
     : pj[ranura]);
-// Las armas de fuego no sirven para las artes de arma
+// Las armas de fuego no sirven para las artes de arma; los instrumentos sí (sin sumar daño de arma)
 const esArmaDeAtaque = (item) => Boolean(ARMAS[item?.tipo]) && !ARMAS[item.tipo].escudo && !ARMAS[item.tipo].fuego;
+const esInstrumentoItem = (item) => Boolean(ARMAS[item?.tipo]?.instrumento);
 
 export const VERSION_FORMATO_ARTES = 1;
 export const URL_CATALOGO_ARTES = "./data/artes.json";
@@ -27,7 +29,7 @@ export const URL_CATALOGO_ARTES = "./data/artes.json";
 /* Grupos del catálogo, en el orden en que se muestran. "propia" = creada por el jugador. */
 export const GRUPOS_ARTE = {
     cuchillo: "Cuchillo", lanza: "Lanza", estoque: "Estoque", espadon: "Espadón", espada: "Espada",
-    hacha: "Hacha", martillo: "Martillo de guerra", escudo: "Escudo",
+    hacha: "Hacha", martillo: "Martillo de guerra", escudo: "Escudo", instrumento: "Instrumento",
     armadura_pesada: "Armadura pesada", armadura_media: "Armadura media", armadura_ligera: "Armadura ligera",
     armadura_ropa: "Ropa", armadura_real: "Armadura real", profesion: "Profesión",
     atletismo: "Atletismo", percepcion: "Percepción", sigilo: "Sigilo", carisma: "Carisma", cultura: "Cultura",
@@ -43,7 +45,7 @@ export const CATEGORIA_SIN_CATALOGAR = "sin_catalogar";
 export const MAX_CARACTERES_CATEGORIA = 40;
 
 /* Grupo de cada tipo de arma (los que no tienen, como el garrote, no cuentan) */
-const GRUPO_DE_ARMA = { martillo_guerra: "martillo", gran_escudo: "escudo" };
+const GRUPO_DE_ARMA = { martillo_guerra: "martillo", gran_escudo: "escudo", instrumento_grande: "instrumento" };
 const grupoDeArma = (tipo) => {
     const grupo = GRUPO_DE_ARMA[tipo] ?? tipo;
     return GRUPOS_ARTE[grupo] && !["propia", CATEGORIA_SIN_CATALOGAR].includes(grupo) ? grupo : null;
@@ -217,6 +219,10 @@ export function cargarArte(datos = {}) {
             dado: cargarDadoArte(datos.dado)
         });
     }
+    // Apoyo (apoyo.js): mejoras o penalizaciones que se aplica quien pulsa el pop-up del arte (activas al usarlas,
+    // pasivas al mostrarlas). Solo se guarda si tiene, así las artes antiguas no cambian
+    const apoyo = cargarApoyo(datos.apoyo);
+    if (apoyo) arte.apoyo = apoyo;
     return arte;
 }
 
@@ -679,6 +685,13 @@ export function calcularDannoArte(pj, arte, mano = manoDeArte(pj, arte)) {
             }, arte.estadosAlAcertar, arte.nombre);
         }
         let item = itemDeRanura(pj, manoGolpe);
+        // Instrumento: no tiene daño de arma ni suma el bonificador CaC; solo cuenta el daño del arte
+        if (esInstrumentoItem(item)) {
+            return anadirEstadosAlGolpe({
+                etiqueta: prefijo, total: arte.danno, notas: [], elemental: elementalArte,
+                desglose: arte.danno > 0 ? [`${arte.danno} (Arte)`] : []
+            }, arte.estadosAlAcertar, arte.nombre);
+        }
         if (conPocion.has(manoGolpe)) item = { ...item, pocionAplicada: null };
         else if (item?.pocionAplicada) conPocion.add(manoGolpe);
         const ataque = calcularDannoAtaque(pj, item, false);

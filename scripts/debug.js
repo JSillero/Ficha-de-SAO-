@@ -19,6 +19,9 @@ import {
     redondearMagia
 } from "./sacro.js";
 import { cargarMagiaPendiente } from "./elementosSacro.js";
+import { cargarApoyo, aplicarApoyo } from "./apoyo.js";
+import { prepararInstrumento } from "./instrumentos.js";
+import { prepararAtaque, calcularDannoLanzamiento } from "./ataque.js";
 
 /* Ids de la interfaz que no coinciden con el nombre del campo en PJ */
 const ALIAS_INTERFAZ = { arte: "puntosArte" };
@@ -705,6 +708,35 @@ export function comprobarDadoArte() {
     return fallos.map(f => `Dado de arte: ${f}`);
 }
 
+/** Apoyo (apoyo.js), instrumentos y arrojadizas impregnadas o sin daño */
+export function comprobarApoyo() {
+    const fallos = [];
+    const apoyo = cargarApoyo({ modificadores: [{ modificado: "combate", numero: 3, turnos: -1 }, { modificado: "defensa", numero: 2, descansoCorto: true }],
+        estados: [{ clave: "aturdido", turnos: 2 }] });
+    if (apoyo?.modificadores[0].turnos !== 1) fallos.push("Un apoyo permanente no pasa a 1 turno.");
+    if (cargarApoyo({ area: true, estados: [{ clave: "dormido", descansoCorto: true }] })?.estados[0].turnos !== 1) fallos.push("El apoyo de área no dura 1 turno.");
+    const pj = new PJ();
+    pj.calcularCaracteristicas();
+    const antes = pj.getGenerico("combate");
+    aplicarApoyo(pj, apoyo, "Prueba");
+    if (pj.getGenerico("combate") !== antes + 3 || !pj.estados.aturdido?.turnos) fallos.push("aplicarApoyo no pone el modificador o el estado.");
+    iniciarTurno(pj);
+    if (pj.getGenerico("combate") !== antes) fallos.push("El modificador de 1 turno no se va al pasar turno.");
+    if (!pj.modificadores.some(m => m.origen === "apoyo" && m.descansoCorto)) fallos.push("El de descanso corto se pierde antes de tiempo.");
+    const arte = cargarArte({ nombre: "Balada", tipo: "pasiva", apoyo });
+    if (JSON.stringify(cargarArte(JSON.parse(JSON.stringify(arte))).apoyo) !== JSON.stringify(arte.apoyo)) fallos.push("El apoyo de un arte no sobrevive a guardar y cargar.");
+    // Instrumento: no ataca
+    pj.manoDerecha = Object.assign(new Equipamiento("Laúd", "", "instrumento"), { objetivos: 3 });
+    if (prepararAtaque(pj, "manoDerecha")) fallos.push("Un instrumento ataca.");
+    if (prepararInstrumento(pj, pj.manoDerecha)?.objetivos !== 3) fallos.push("La tirada del instrumento no lleva sus objetivos.");
+    // Arrojadiza sin daño e impregnada
+    const dardo = cargarObjeto({ tipo: "arrojadiza", nombre: "Dardo", danno: 4, sinDanno: true,
+        pocionAplicada: { tipo: "pocion", nombre: "Veneno", pv: -2 } });
+    const golpe = calcularDannoLanzamiento(pj, dardo, false);
+    if (golpe.total !== 0 || golpe.efecto?.pv !== -2) fallos.push(`Dardo impregnado: ${JSON.stringify(golpe)} (esperado 0 de daño y −2 PV de la poción).`);
+    return fallos.map(f => `Apoyo / instrumentos / arrojadizas: ${f}`);
+}
+
 /**
  * Ejecuta todas las comprobaciones y devuelve el informe.
  */
@@ -718,7 +750,7 @@ export function ejecutarDebug(personaje, documento = document) {
         idaVueltaActual: actual.diferencias,
         idaVueltaPrueba: [...prueba.diferencias, ...npc.diferencias.map(d => `NPC: ${d}`), ...jefe.diferencias.map(d => `Jefe: ${d}`),
             ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(),
-            ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte()],
+            ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte(), ...comprobarApoyo()],
         camposSinGuardar: [...new Set([...actual.sinGuardar, ...prueba.sinGuardar, ...npc.sinGuardar, ...jefe.sinGuardar, ...pesadilla.sinGuardar])],
         interfaz: verificarInterfaz(personaje, documento),
         avisos: validarFicha(personaje)

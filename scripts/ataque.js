@@ -31,8 +31,8 @@ export function caracteristicaArma(pj, tipo) {
 export function prepararAtaque(pj, propMano, modosExtra = [1]) {
     const item = pj[propMano];
     const arma = ARMAS[item?.tipo];
-    // Las armas de fuego no atacan así: disparan (armasFuego.js, prepararDisparo)
-    if (!arma || arma.escudo || arma.fuego) return null;
+    // Las armas de fuego no atacan así: disparan (armasFuego.js, prepararDisparo); los instrumentos tampoco atacan
+    if (!arma || arma.escudo || arma.fuego || arma.instrumento) return null;
     if (pj.esNpc) return prepararAtaqueNpc(pj, item, modosExtra);
 
     const caracteristica = caracteristicaArma(pj, item.tipo);
@@ -112,7 +112,7 @@ export const aciertoNpc = (pj, item) => (Number(item?.acierto) || 0) + (Number(p
 /** Tirada de ataque de un NPC con un equipo cualquiera (de un brazo o de otra parte), o null si no ataca */
 export function prepararAtaqueNpc(pj, item, modosExtra = [1]) {
     const arma = ARMAS[item?.tipo];
-    if (!arma || arma.escudo || arma.fuego) return null;
+    if (!arma || arma.escudo || arma.fuego || arma.instrumento) return null;
     const { modo, bonificador } = combinarModos(dadoArmaNpc(item), ...[].concat(modosExtra));
     return {
         nombre: item.nombre?.trim() || arma.etiqueta,
@@ -220,6 +220,19 @@ export function efectoDeObjeto(objeto) {
     return { nombre: objeto.nombre || "Poción", pv, estado: null, estadosObjeto, elemental };
 }
 
+/** Junta dos efectos de golpe (arrojadiza + poción impregnada): suma los PV, une los estados y se queda con el primer
+    daño elemental. null si los dos son null */
+export function combinarEfectos(a, b) {
+    if (!a || !b) return a ?? b ?? null;
+    return {
+        nombre: `${a.nombre} + ${b.nombre}`,
+        pv: (Number(a.pv) || 0) + (Number(b.pv) || 0),
+        estado: null,
+        estadosObjeto: [...(a.estadosObjeto ?? []), ...(b.estadosObjeto ?? [])],
+        elemental: a.elemental ?? b.elemental ?? null
+    };
+}
+
 /* Estados de un objeto (lista `estados`; el antiguo `estado` era uno solo) */
 const estadosDeObjeto = (objeto) => (Array.isArray(objeto?.estados) ? objeto.estados : objeto?.estado ? [objeto.estado] : [])
     .filter(estado => estado?.clave);
@@ -289,25 +302,30 @@ export function prepararLanzamiento(pj, objeto, modosExtra = [1]) {
  * Crítico y sigilo multiplican el bonificador como en el cuerpo a cuerpo (no cuenta como cuchillo).
  */
 export function calcularDannoLanzamiento(pj, objeto, critico) {
-    const dannoObjeto = Math.max(0, Number(objeto?.danno) || 0);
-    const bono = Math.max(0, Number(pj.dDistancia) || 0);
+    // No hace daño (dardo para una poción): ni daño del objeto ni bonificador a distancia
+    const sinDanno = objeto?.sinDanno === true;
+    const dannoObjeto = sinDanno ? 0 : Math.max(0, Number(objeto?.danno) || 0);
+    const bono = sinDanno ? 0 : Math.max(0, Number(pj.dDistancia) || 0);
     let multBono = critico ? 2 : 1;
     const notas = [];
     if (pj.enSigilo) {
         multBono = critico ? 4 : 2;
-        notas.push("Ataque desde el sigilo. Si el objetivo no muere, sales del sigilo.");
+        if (!sinDanno) notas.push("Ataque desde el sigilo. Si el objetivo no muere, sales del sigilo.");
     }
-    if (critico) notas.push("Crítico: bonificador de daño multiplicado.");
+    if (critico && !sinDanno) notas.push("Crítico: bonificador de daño multiplicado.");
     if (estadosDeObjeto(objeto).length || objeto?.elemental?.tipo) notas.push(`Efecto: ${describirEfecto(objeto)}`);
+    // Poción con la que está impregnada: su efecto va con el de la arrojadiza
+    const pocion = objeto?.pocionAplicada?.tipo === "pocion" ? objeto.pocionAplicada : null;
+    if (pocion) notas.push(`Impregnada: ${describirEfecto(pocion)}`);
 
     const golpe = {
         total: dannoObjeto + bono * multBono,
-        desglose: [
+        desglose: sinDanno ? ["No hace daño"] : [
             `${dannoObjeto} (Objeto)`,
             `${conMult(bono, multBono)} (Bonif. distancia)`
         ],
         elemental: [],
-        efecto: efectoDeObjeto(objeto),
+        efecto: combinarEfectos(efectoDeObjeto(objeto), efectoDeObjeto(pocion)),
         notas
     };
     // Cristal elemental lleno (13-sacro.md §11): se rompe y libera su elemento, como magia (si mata: +2 de alerta y

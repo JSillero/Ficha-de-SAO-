@@ -19,11 +19,12 @@ import { ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ranurasUsadas, ranurasLi
 import { iconoSao } from "./iconos.js";
 import { escaparHtml } from "./html.js";
 import { reproducir } from "./sonidos.js";
-import { crearFichas, prepararFormularioSao } from "./formularioSao.js";
+import { crearFichas, prepararFormularioSao, ponerResumen } from "./formularioSao.js";
 import { iniciarTurno } from "./turno.js";
 import {
     capacidadInventario, ajustarInventario, cabenEnInventario, transferirABaul, transferirAInventario,
-    categoriaEquipo, cargarObjeto, cargarEquipo, accesorioVacio, MAX_ACCESORIOS_NPC, cargarObjetosClave
+    categoriaEquipo, cargarObjeto, cargarEquipo, accesorioVacio, MAX_ACCESORIOS_NPC, cargarObjetosClave,
+    ranurasAccesorio, getCantidadAccesoriosPorArmadura, anadirAInventario, anadirABaul
 } from "./objetos.js";
 import Equipamiento, { ARMAS, TIPOS_DOS_MANOS, TIPOS_ARMADURA, TIPO_ACCESORIO, TIPO_RELIQUIA } from "./equipamiento.js";
 import {
@@ -1099,8 +1100,11 @@ function pintarPerfil() {
     el("perfilMasterNotoriedad").value = pj.notoriedad;
     el("perfilMasterAlerta").value = pj.alertaSistema;
     el("perfilMasterNeutral").checked = Boolean(pj.neutral);
+    el("perfilMasterNoConvencible").checked = Boolean(pj.noConvencible);
     el("ranuraPerfilMasterEgo").hidden = !pj.protagonista; // solo los protagonistas tienen ego (el valor se conserva)
     if (pj.esNpc) pintarNpcPerfil();
+    else pintarEquipoPjPerfil();
+    pintarNotasPerfil();
     pintarCombatePerfil();
     pintarObjetosPerfil();
     pintarArtesPerfil();
@@ -1374,14 +1378,34 @@ function ponerEquipoPerfil(ranura, equipo) {
     pj.calcularCaracteristicas();
 }
 
-/* Por qué ese tipo de equipo no va en esa ranura, o null */
+/* Por qué ese tipo de equipo no va en esa ranura, o null. En un personaje (no NPC) además las reglas de la ficha:
+   estoque con la otra mano vacía o con escudo, accesorios que permite la armadura */
 function motivoTipoRanura(ranura, tipo) {
-    if (ranura === "armadura") return TIPOS_ARMADURA.includes(tipo) ? null : "En la armadura solo va una armadura.";
-    if (ranura.startsWith("accesorio-")) return tipo === TIPO_ACCESORIO ? null : "Tiene que ser un accesorio.";
+    const personajeNormal = !borrador.esNpc;
+    if (ranura === "armadura") {
+        if (!TIPOS_ARMADURA.includes(tipo)) return "En la armadura solo va una armadura.";
+        if (personajeNormal) {
+            const puestos = borrador.accesorios.filter(acc => !accesorioVacio(acc)).length;
+            const permite = getCantidadAccesoriosPorArmadura(tipo);
+            if (puestos > permite) return `Con esa armadura solo caben ${permite} accesorios y lleva ${puestos}: quita alguno antes.`;
+        }
+        return null;
+    }
+    if (ranura.startsWith("accesorio-")) {
+        if (tipo !== TIPO_ACCESORIO) return "Tiene que ser un accesorio.";
+        if (personajeNormal && Number(ranura.slice("accesorio-".length)) >= ranurasAccesorio(borrador)) return "La armadura no permite más accesorios.";
+        return null;
+    }
     if (PARTES_MANO[ranura]) {
         if (categoriaEquipo(tipo) !== "mano") return "En un brazo solo van armas, escudos o reliquias.";
         const otro = PARTES_MANO[ranura === "izquierda" ? "derecha" : "izquierda"];
         if (TIPOS_DOS_MANOS.includes(tipo) && borrador[otro]?.tipo) return "Un arma a dos manos necesita el otro brazo vacío.";
+        if (personajeNormal) {
+            const otroTipo = borrador[otro]?.tipo || "";
+            if (TIPOS_DOS_MANOS.includes(otroTipo)) return "La otra mano lleva un arma a dos manos.";
+            if (tipo === "estoque" && otroTipo && otroTipo !== "escudo") return "El estoque solo va con la otra mano vacía o con un escudo.";
+            if (otroTipo === "estoque" && tipo !== "escudo") return "Con un estoque en la otra mano solo cabe un escudo.";
+        }
         return null;
     }
     return ARMAS[tipo] ? null : "En esta parte solo van armas o escudos.";
@@ -1389,7 +1413,8 @@ function motivoTipoRanura(ranura, tipo) {
 
 /* Tipos de equipo que admite una ranura (los únicos que deja elegir la ventana de objetos) */
 function tiposEquipoRanura(ranura) {
-    if (ranura === "armadura") return [...TIPOS_ARMADURA];
+    // Un personaje solo ve las armaduras que permiten los accesorios que ya lleva
+    if (ranura === "armadura") return TIPOS_ARMADURA.filter(tipo => borrador.esNpc || !motivoTipoRanura("armadura", tipo));
     if (ranura.startsWith("accesorio-")) return [TIPO_ACCESORIO];
     const armas = Object.keys(ARMAS);
     if (!PARTES_MANO[ranura]) return armas;
@@ -1431,12 +1456,15 @@ function terminarEquipoPerfil(ranura, objeto) {
 }
 
 /* Fila de una ranura con su equipo (el nombre de las partes se edita en la propia fila) */
-function filaRanuraPerfil({ ranura, titulo, nombreEditable = false, iconoVacio, vacio, motivoEquipar = "", quitar = "" }) {
+function filaRanuraPerfil({ ranura, titulo, nombreEditable = false, iconoVacio, vacio, motivoEquipar = "", quitar = "", guardar = false }) {
     const equipo = tieneEquipoRanura(ranura) ? equipoRanuraPerfil(ranura) : null;
     const objeto = equipo ? objetoDeEquipo(equipo) : null;
     const detalle = objeto ? `${objeto.nombre} · ${ctx.detalleObjeto(objeto)}` : vacio;
+    // guardar: el equipo puesto se puede pasar al inventario (o al baúl si no cabe) en lugar de quitarlo
     const botones = (equipo
-        ? botonObjeto("editarEquipo", "editar", "Editar equipo") + botonObjeto("quitarEquipo", "cancelar", "Quitar equipo")
+        ? botonObjeto("editarEquipo", "editar", "Editar equipo")
+            + (guardar ? botonObjeto("guardarEquipo", "inventario", "Guardar en el inventario (si no cabe, al baúl)") : "")
+            + botonObjeto("quitarEquipo", "cancelar", "Quitar equipo")
         : botonObjeto("equipar", iconoVacio, "Equipar", motivoEquipar)) + quitar;
     return `<div class="fila-objeto fila-ranura-npc" data-ranura="${escaparHtml(ranura)}">
         <span class="objeto-icono">${iconoSao(objeto ? ctx.iconoObjeto(objeto) : iconoVacio)}</span>
@@ -1448,6 +1476,18 @@ function filaRanuraPerfil({ ranura, titulo, nombreEditable = false, iconoVacio, 
         </div>
         <div class="objeto-acciones">${botones}</div>
     </div>`;
+}
+
+/* Personaje (no NPC): notas y perfil psicológico (recetasProfesion) en una ranura desplegable; no se pisa el campo
+   con el foco */
+function pintarNotasPerfil() {
+    const pj = borrador;
+    if (pj.esNpc) return;
+    [["perfilMasterNotas", "notas"], ["perfilMasterPerfilPsicologico", "recetasProfesion"]].forEach(([id, campoPj]) => {
+        if (document.activeElement !== el(id)) el(id).value = pj[campoPj] ?? "";
+    });
+    const rellenos = [pj.notas?.trim() ? "Notas" : "", pj.recetasProfesion?.trim() ? "Perfil psicológico" : ""].filter(Boolean);
+    ponerResumen(el("detallesNotasPj"), rellenos.join(" · ") || "Vacío");
 }
 
 /* Rehace el HTML solo si cambia (así no se pierde el campo con el foco) */
@@ -1484,6 +1524,40 @@ function pintarPartesPerfil() {
     pintarSiCambia(el("perfilMasterBotonesPartes"), botones);
 }
 
+/* Personaje (no NPC): manos, armadura y los accesorios que permite su armadura, con las mismas filas que el NPC.
+   Avisa si la penalización de la armadura supera el Atletismo base (no se podría llevar) */
+const NOMBRES_MANO_PJ = { izquierda: "Mano izquierda", derecha: "Mano derecha" };
+function pintarEquipoPjPerfil() {
+    const pj = borrador;
+    const manos = Object.keys(NOMBRES_MANO_PJ).map(id => {
+        const otro = PARTES_MANO[id === "izquierda" ? "derecha" : "izquierda"];
+        const ocupada = !tieneEquipoRanura(id) && TIPOS_DOS_MANOS.includes(pj[otro]?.tipo);
+        return filaRanuraPerfil({
+            ranura: id, titulo: NOMBRES_MANO_PJ[id], iconoVacio: "espada",
+            vacio: ocupada ? "Ocupada por el arma a dos manos de la otra mano" : "Vacía",
+            motivoEquipar: ocupada ? "La ocupa un arma a dos manos" : "", guardar: true
+        });
+    }).join("");
+    const permitidos = ranurasAccesorio(pj);
+    const ultimo = pj.accesorios.reduce((u, acc, i) => (!accesorioVacio(acc) ? i : u), -1);
+    const accesorios = Array.from({ length: Math.max(permitidos, ultimo + 1) }, (_, i) => filaRanuraPerfil({
+        ranura: `accesorio-${i}`, titulo: `Accesorio ${i + 1}`, iconoVacio: "accesorio",
+        vacio: i < permitidos ? "Vacío" : "Sobra: la armadura no lo permite",
+        motivoEquipar: i < permitidos ? "" : "La armadura no permite más accesorios", guardar: true
+    })).join("");
+    const armadura = filaRanuraPerfil({ ranura: "armadura", titulo: "Armadura", iconoVacio: "armadura", vacio: "Sin armadura (ropa)", guardar: true });
+    pintarSiCambia(el("perfilMasterEquipoPj"), manos + armadura + accesorios);
+    const penalizacion = Number(pj.equipoArmadura?.penalizacionAtletismo) || 0;
+    const aviso = penalizacion > (Number(pj.atletismo) || 0)
+        ? `La armadura resta ${penalizacion} de Atletismo y tiene ${pj.atletismo}: no la podría llevar.` : "";
+    el("avisoEquipoPj").textContent = aviso;
+    el("avisoEquipoPj").hidden = !aviso;
+    el("avisoEquipoPj").classList.add("aviso-peligro");
+    const puestos = [pj.manoIzquierda, pj.manoDerecha, pj.equipoArmadura].filter(e => e?.tipo).length
+        + pj.accesorios.filter(acc => !accesorioVacio(acc)).length;
+    ponerResumen(el("detallesEquipoPj"), puestos ? `${puestos} puesto${puestos === 1 ? "" : "s"}` : "Nada");
+}
+
 function pintarEquipoPerfil() {
     const pj = borrador;
     const accesorios = pj.accesorios.map((acc, i) => ({ acc, i })).filter(({ acc }) => !accesorioVacio(acc));
@@ -1507,6 +1581,13 @@ async function accionRanuraPerfil(ranura, accion) {
         return abrirEquipoPerfil(ranura, tipoEquipo);
     }
     if (accion === "editarEquipo") return abrirEquipoPerfil(ranura);
+    if (accion === "guardarEquipo") {
+        // Al inventario del borrador; lo que no cabe, al baúl
+        const objeto = objetoDeEquipo(equipoRanuraPerfil(ranura));
+        objeto.equipo.enUso = false;
+        if (anadirAInventario(pj, objeto) > 0) anadirABaul(pj, objeto);
+        ponerEquipoPerfil(ranura, null);
+    }
     if (accion === "quitarEquipo") {
         const equipo = equipoRanuraPerfil(ranura);
         const ok = await ctx.confirmar({ titulo: "Quitar equipo", texto: `¿Quitar ${equipo?.nombre?.trim() || "este equipo"}?` });
@@ -1616,6 +1697,8 @@ function aplicarCampo(input) {
         if (!pj.esNpc) pj.alertaSistema = Math.max(0, entero(input.value, pj.alertaSistema));
     } else if (input.id === "perfilMasterNeutral") {
         if (pj.esNpc && !esPesadilla(pj)) pj.neutral = input.checked; // una pesadilla no puede ser neutral
+    } else if (input.id === "perfilMasterNoConvencible") {
+        if (pj.esNpc) pj.noConvencible = input.checked;
     } else if (input.id === "perfilMasterEgo") {
         pj.puntosEgo = Math.max(0, entero(input.value, pj.puntosEgo));
     } else if (input.dataset.parteNombre && pj.esNpc) {
@@ -1623,6 +1706,10 @@ function aplicarCampo(input) {
         if (parte) parte.nombre = input.value.trim().slice(0, 60) || parte.nombre;
     } else if (input.id === "perfilMasterComportamiento") {
         if (pj.esNpc) pj.comportamientoCombate = input.value;
+    } else if (input.id === "perfilMasterNotas") {
+        if (!pj.esNpc) pj.notas = input.value;
+    } else if (input.id === "perfilMasterPerfilPsicologico") {
+        if (!pj.esNpc) pj.recetasProfesion = input.value; // el Perfil psicológico (nombre antiguo del campo)
     } else if (input.dataset.npc && pj.esNpc) {
         const clave = input.dataset.npc;
         if (clave === "recompensaCor") pj.npc.recompensa.cor = Math.max(0, entero(input.value, pj.npc.recompensa.cor));
@@ -1819,7 +1906,7 @@ function inicializarPerfilMaster() {
         if (!fila || boton.disabled) return;
         reproducir("click");
         const lista = boton.closest(".lista-objetos").dataset.lista;
-        if (lista === "partesNpc" || lista === "equipoNpc") accionRanuraPerfil(fila.dataset.ranura, boton.dataset.accion);
+        if (lista === "partesNpc" || lista === "equipoNpc" || lista === "equipoPj") accionRanuraPerfil(fila.dataset.ranura, boton.dataset.accion);
         else if (lista === "artes") accionArtePerfil(Number(fila.dataset.index), boton.dataset.accion);
         else accionObjetoPerfil(lista, Number(fila.dataset.index), boton.dataset.accion);
     });

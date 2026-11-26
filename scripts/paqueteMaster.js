@@ -17,6 +17,7 @@ import * as historial from "./historialCreaciones.js";
 import * as master from "./personajesMaster.js";
 import { cargarArte, categoriaPorDefecto, normalizarCategoria, etiquetaCategoria } from "./artes.js";
 import { TIPOS_CREACION } from "./creacion.js";
+import { ARMAS } from "./equipamiento.js";
 
 export const TIPO_PAQUETE = "paqueteMasterSAO";
 export const VERSION_PAQUETE = 1;
@@ -127,15 +128,40 @@ export function leerFichero(texto, soloApartado = null) {
     return Object.fromEntries(Object.entries(apartados).filter(([, lista]) => lista?.length));
 }
 
-/* Nombre y detalle de una entrada para la fila de la vista previa */
+/* Resumen en una línea de un personaje o NPC (la fila no crece: para ver más se edita): PV, Defensa, arma principal,
+   artes y objetos. Se carga en un PJ temporal para que los valores sean los calculados */
+function resumenPersonaje(datosPj) {
+    const pj = new PJ();
+    pj.cargarJSON(datosPj);
+    const arma = [pj.manoDerecha, pj.manoIzquierda].find(equipo => ARMAS[equipo?.tipo]);
+    const objetos = (pj.inventario ?? []).filter(Boolean).length + (pj.baul ?? []).length;
+    const fases = pj.esJefe ? pj.npc?.fases?.length ?? 1 : 0;
+    return [
+        `PV ${Math.floor(Number(pj.vidaMax) || 0)}`,
+        `Def ${Math.floor(Number(pj.defensa) || 0)}`,
+        fases > 1 ? `${fases} fases` : "",
+        arma ? (arma.nombre?.trim() || ARMAS[arma.tipo].etiqueta) : "Sin arma",
+        `${(pj.artes ?? []).length} artes`,
+        `${objetos} objetos`
+    ].filter(Boolean).join(" · ");
+}
+
+/* Icono del tipo de personaje (fila de la vista previa) */
+const iconoPersonaje = (pj) => pj.esJefe ? "jefe" : pj.esPesadilla ? "sonarDespierto" : pj.esMascota ? "cristalMascota"
+    : pj.esNpc ? "compendio" : "personaje";
+
+/* Nombre y detalle de una entrada para la fila de la vista previa. Personajes y NPC llevan además su icono y una
+   línea de resumen; los iconos y detalles de objetos y artes los pone la interfaz */
 function describir(apartado, datos) {
     try {
         if (apartado === "npc" || apartado === "personajes") {
             const pj = JSON.parse(datos.json);
-            const tipo = pj.esJefe ? "Jefe" : pj.esPesadilla ? "Pesadilla" : pj.esNpc ? "NPC" : "Personaje";
+            const tipo = pj.esJefe ? "Jefe" : pj.esPesadilla ? "Pesadilla" : pj.esMascota ? "Mascota" : pj.esNpc ? "NPC" : "Personaje";
             const nivel = pj.esPesadilla ? "" : `LV ${pj.nivel}`;
             const piso = pj.npc?.piso ? `Piso ${pj.npc.piso}` : "";
-            return { nombre: pj.nombre || "Sin nombre", detalle: [tipo, nivel, piso].filter(Boolean).join(" · ") };
+            let resumen = "";
+            try { resumen = resumenPersonaje(pj); } catch { resumen = ""; }
+            return { nombre: pj.nombre || "Sin nombre", detalle: [tipo, nivel, piso].filter(Boolean).join(" · "), icono: iconoPersonaje(pj), resumen };
         }
         if (apartado === "objetos") {
             const objeto = JSON.parse(datos.json);
