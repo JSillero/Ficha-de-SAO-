@@ -1045,6 +1045,10 @@ function aplicarRecompensa(instancia, datos) {
 
 registrarManejador("recompensa", (evento) => {
     if (!esDelMasterDeSala(evento)) return;
+    // La pestaña del máster no aplica las recompensas que envía: las de sus personajes ya se aplicaron al enviar
+    // (interfazRecompensas.js) y las de los jugadores son para ellos. Sin esto, si el evento le vuelve (o una instancia
+    // coincide con la suya), se la llevaba el personaje que tiene en la ficha (leerPersonajeDeInstancia cae en él)
+    if (MODO_MASTER && soyMasterDeSala()) return;
     const destinatarios = (Array.isArray(evento.datos?.destinatarios) ? evento.datos.destinatarios : []).slice(0, 50).map(String);
     destinatarios.filter(esDeEstaPestana).forEach(instancia => aplicarRecompensa(instancia, evento.datos));
 });
