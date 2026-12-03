@@ -223,15 +223,6 @@ export function efectoHielo(escarcha, aguante) {
     };
 }
 
-/* Hemorragia (05-combate-y-estados.md §3) ____________________________________ */
-
-/** PV que quita la hemorragia cada turno: el Aguante por cada vez que el acumulado lo contiene
-    (Aguante 8: 15 → 8, 20 → 16). Por debajo del Aguante no hace daño. */
-export function dannoHemorragia(acumulado, aguante) {
-    if (!(aguante > 0) || !(acumulado > 0)) return 0;
-    return Math.floor(Math.floor(acumulado / aguante) * aguante);
-}
-
 /* Inicio de turno _____________________________________________________________ */
 
 /**
@@ -294,11 +285,7 @@ export function iniciarTurno(pj) {
         pj.vida -= sobranteQuemadura;
         resumen.push(`Quemadura: −${sobranteQuemadura} PV (${pj.esNpc ? "por encima de su acierto" : "Combate por debajo de 0"})`);
     }
-    const sangrado = dannoHemorragia(valor("hemorragia"), pj.aguante);
-    if (sangrado > 0) {
-        pj.vida -= sangrado;
-        resumen.push(`Hemorragia: −${sangrado} PV`);
-    }
+    // La hemorragia no quita PV al empezar el turno: explota al acumularse (acumularHemorragia en estados.js)
     if (valor("wither") > 0 && pj.vida > 1) {
         const antes = pj.vida;
         pj.vida = Math.max(1, pj.vida - 2);

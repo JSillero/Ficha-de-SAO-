@@ -366,6 +366,14 @@ export default class PJ {
         return Math.max(0, deArmadura + (Number(this.getModificador("deb_" + elemento)) || 0));
     }
 
+    /* Vulnerabilidad a la hemorragia: multiplicador del daño de su explosión (1 = normal; nunca menos de 0). Suman los
+       modificadores "deb_hemorragia" (cualquier personaje) y, en un NPC, la de su armadura (debilidades.hemorragia).
+       +0,5 = ×1,5; −0,5 = ×0,5. */
+    getVulnerabilidadHemorragia() {
+        const deArmadura = this.esNpc ? Number(this.equipoArmadura?.debilidades?.hemorragia) || 0 : 0;
+        return Math.max(0, 1 + deArmadura + (Number(this.getModificador("deb_hemorragia")) || 0));
+    }
+
     /* Habilidad con la que se ataca: Sigilo si está en sigilo, Combate si no */
     getHabilidadAtaque() {
         return this.enSigilo ? "subterfugio" : "combate";
@@ -626,6 +634,9 @@ export default class PJ {
             if (guardado.descansoCorto) this.estados[estado].descansoCorto = true;
             // Provocado por la comida activa: se quita con ella
             if (guardado.origen === "comida") this.estados[estado].origen = "comida";
+            // Potencia de la hemorragia (0-10; solo se guarda si la tiene)
+            const potencia = Math.min(10, Math.max(0, Math.trunc(Number(guardado.potencia) || 0)));
+            if (estado === "hemorragia" && potencia > 0) this.estados[estado].potencia = potencia;
         }
 
         /* Inventario: se cargan todos los huecos guardados; al final ajustarInventario los adapta a la capacidad.

@@ -1276,6 +1276,32 @@
 
     <!-- Modo máster: compendio de NPC (plantillas; compendio.js, pintarCompendio en interfazMaster.js). Se guarda en
          el navegador y, con sesión, en la nube. Añadir a la sesión crea una copia -->
+    <!-- Cantidad de copias de un NPC del compendio (inicializarCopiasNpc en interfazMaster.js): se abre manteniendo pulsado
+         2 s el botón de añadir de un NPC normal; los que tienen el mismo nombre se numeran -->
+    <div class="modal fade modal-sao" id="modalCantidadNpc" tabindex="-1" aria-labelledby="modalCantidadNpcLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalCantidadNpcLabel">Añadir varios</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="form-objeto form-sao" id="formCantidadNpc">
+                        <p class="aviso-zona">Copias de <b id="nombreCantidadNpc"></b>: se numeran (Rata 1, Rata 2...).</p>
+                        <div class="ranura">
+                            <span class="ranura-icono" data-icono="anadirAmigo"></span>
+                            <label class="ranura-etiqueta" for="inputCantidadNpc">Cuántos</label>
+                            <input type="number" id="inputCantidadNpc" min="1" max="10" value="2">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao aceptar" id="btnAceptarCantidadNpc" title="Añadir" aria-label="Añadir"></button>
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade modal-sao" id="modalCompendio" tabindex="-1" aria-labelledby="modalCompendioLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
             <div class="modal-content">
@@ -2375,6 +2401,11 @@
                         <h6 class="grupo-catalogo">Memoria de artes</h6>
                     </div>
                     <div id="listaArtesEquipadas" class="lista-objetos lista-ranuras-artes"></div>
+                    <!-- Artes de un compañero (onírica Compartir artes, comprobarPrestamoArtes): no ocupan memoria -->
+                    <div id="bloquePrestadas" hidden>
+                        <h6 class="grupo-catalogo">Artes de <span id="duenoArtesPrestadas"></span></h6>
+                        <div id="listaArtesPrestadas" class="lista-objetos"></div>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cerrar" aria-label="Cerrar"></button>

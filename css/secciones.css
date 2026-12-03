@@ -1173,7 +1173,150 @@
     margin-left: 0;
 }
 
+/* Barra de umbral (pintarUmbralEstado en interfaz.js): hemorragia, quemadura, escarcha, electrocutado y deslumbrado.
+   Del color del estado sobre gris; sube hasta lo que hace saltar el efecto y late llena. Rastro: capa suave que va
+   delante al subir y se queda detrás al bajar. La hemorragia explota (animarExplosionHemorragia) */
+.umbral-estado {
+    display: block;
+    width: 150px;
+    max-width: 100%;
+}
+
+.umbral-estado .pista-umbral {
+    position: relative;
+    display: block;
+    height: 6px;
+    border-radius: 3px;
+    background: #d9d9d9;
+    overflow: hidden;
+}
+
+.umbral-estado .rastro,
+.umbral-estado .relleno {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--pct, 0%);
+    border-radius: 3px;
+    background: var(--color, #d1ab52);
+}
+
+.umbral-estado .rastro {
+    opacity: 0.35;
+}
+
+.umbral-estado.sube .relleno { transition: width 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s; }
+.umbral-estado.sube .rastro { transition: width 0.12s ease-out; }
+.umbral-estado.baja .relleno { transition: width 0.25s ease-out; }
+.umbral-estado.baja .rastro { transition: width 0.6s ease-in-out 0.35s; }
+
+.umbral-estado .marca {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #fff;
+    z-index: 1;
+}
+
+.umbral-estado.lleno .relleno {
+    animation: latido-umbral 1s ease-in-out infinite;
+}
+
+@keyframes latido-umbral {
+    50% { filter: brightness(1.35) saturate(0.8); }
+}
+
+/* Explosión de la hemorragia: tiembla, destella, pulso del icono, gotas y el daño que sube */
+.fila-estado.explota {
+    position: relative;
+    animation: temblor-estado 0.45s linear;
+}
+
+@keyframes temblor-estado {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-4px); }
+    40% { transform: translateX(4px); }
+    60% { transform: translateX(-3px); }
+    80% { transform: translateX(2px); }
+}
+
+.fila-estado.explota .pista-umbral::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: #fff;
+    animation: destello-umbral 0.5s ease-out forwards;
+}
+
+@keyframes destello-umbral {
+    0% { opacity: 0; }
+    25% { opacity: 0.95; }
+    100% { opacity: 0; }
+}
+
+.fila-estado.explota .fila-icono {
+    animation: pulso-estado 0.5s ease-out;
+}
+
+@keyframes pulso-estado {
+    40% { transform: scale(1.22); }
+}
+
+.gotas-hemorragia {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.gota-hemorragia {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    width: 6px;
+    height: 6px;
+    border-radius: 50% 50% 50% 0;
+    background: var(--color, #B0172B);
+    opacity: 0;
+    animation: gota-hemorragia 0.8s cubic-bezier(0.2, 0.7, 0.4, 1) var(--retraso, 0s) forwards;
+}
+
+@keyframes gota-hemorragia {
+    0% { opacity: 1; transform: translate(0, 0) rotate(-45deg) scale(1); }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(-45deg) scale(0.4); }
+}
+
+.danno-flotante-estado {
+    position: absolute;
+    right: 0;
+    top: -4px;
+    font-size: 15px;
+    font-weight: bold;
+    color: #c0392b;
+    white-space: nowrap;
+    pointer-events: none;
+    animation: flotar-danno 1.3s ease-out forwards;
+}
+
+@keyframes flotar-danno {
+    0% { opacity: 0; transform: translateY(6px) scale(0.8); }
+    15% { opacity: 1; transform: translateY(0) scale(1.15); }
+    100% { opacity: 0; transform: translateY(-26px) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .umbral-estado .rastro,
+    .umbral-estado .relleno { transition: none !important; }
+    .umbral-estado.lleno .relleno,
+    .fila-estado.explota,
+    .fila-estado.explota *,
+    .gota-hemorragia,
+    .danno-flotante-estado { animation-duration: 0.01s !important; }
+}
+
 .fila-estado .valor-estado {
+    position: relative;
     margin-left: auto;
     text-align: right;
     line-height: 1;
@@ -7076,4 +7219,16 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     .marca-dificultad, .relleno-dificultad { transition: none; }
     .barra-dificultad.arcoiris { animation: none; }
     .tabla-dificultad td.cambia { animation: none; }
+}
+
+/* Añadir varios NPC (inicializarCopiasNpc en interfazMaster.js): mantener pulsado 2 s el botón de añadir del compendio
+   llena un anillo dorado y abre #modalCantidadNpc */
+#listaCompendio button[data-copias] {
+    -webkit-touch-callout: none;
+    user-select: none;
+    touch-action: manipulation;
+}
+
+#listaCompendio button[data-copias].pulsando {
+    animation: pulsacion-profesion 2s linear forwards;
 }

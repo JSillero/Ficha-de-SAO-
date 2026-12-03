@@ -7,7 +7,7 @@ import Equipamiento, { esArmaFuego } from "./equipamiento.js";
 import Modificador, { TURNOS_PERMANENTE } from "./modificador.js";
 import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado, soloInhabilitaEscudo } from "./objetos.js";
 import { cargarEfectos } from "./efectosEquipo.js";
-import { cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles, tirarDadoArte, arteConCara, calcularDannoArte } from "./artes.js";
+import { setArtesPrestadas, artesPrestadas, duenoPrestadas, cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles, tirarDadoArte, arteConCara, calcularDannoArte } from "./artes.js";
 import { convertirEnJefe, copiarFase, aplicarFase, esJefe, faseActual, numeroFases } from "./jefes.js";
 import { limpiarPesadilla } from "./npc.js";
 import { aplicarDanno, activarEstado } from "./estados.js";
@@ -37,6 +37,8 @@ const ALIAS_INTERFAZ = { arte: "puntosArte" };
 export function verificarIdaVuelta(personaje) {
     const original = JSON.parse(personaje.toJSONString());
     const copia = new PJ();
+    // Las artes prestadas (compartir artes) no se guardan: la copia las tiene igual para que los totales coincidan
+    setArtesPrestadas(copia, { de: duenoPrestadas(personaje), artes: artesPrestadas(personaje) });
     copia.cargarJSON(JSON.parse(JSON.stringify(original)));
     const recargado = JSON.parse(copia.toJSONString());
 
@@ -226,7 +228,7 @@ export function crearNpcPrueba() {
     pj.manoIzquierda = Object.assign(crearEquipo("garra", "cuchillo"), { acierto: 3, dado: 0 });
     pj.equipoArmadura = Object.assign(crearEquipo("piel", "media"), {
         resistencias: { fuego: 0, electricidad: 0, hielo: 2, luz: 0, oscuridad: 0 },
-        debilidades: { fuego: 1.5, electricidad: 0, hielo: 0, luz: 2, oscuridad: 0 }
+        debilidades: { fuego: 1.5, electricidad: 0, hielo: 0, luz: 2, oscuridad: 0, hemorragia: 0 }
     });
     pj.modificadores.push(new Modificador("frágil", "deb_hielo", 0.75, TURNOS_PERMANENTE));
     pj.modificadores = [new Modificador("furia", "defensa", 2, 3)];
@@ -433,6 +435,57 @@ export function crearPesadillaPrueba() {
 /* Reglas de la pesadilla sobre una copia: daño elemental directo, luz y oscuridad sin efecto, efectos del golpe a
    mano, sin curación y estados puestos a mano que sí actúan al empezar turno */
 /** Rotura de armadura, escudo inhabilitado y el ×2 de Soñar despierto frente a una pesadilla */
+/**
+ * Hemorragia con potencia (05-combate-y-estados.md §4.1) y estados al acertar que se suman. Devuelve los fallos.
+ */
+export function comprobarHemorragia() {
+    const fallos = [];
+    const nuevo = () => {
+        const pj = new PJ();
+        pj.fortaleza = 6; pj.voluntad = 8; // Aguante 10
+        pj.nivel = 15;
+        pj.calcularCaracteristicas();
+        pj.vida = pj.vidaMax;
+        return pj;
+    };
+    const golpe = (pj, estado) => aplicarEfectoEnObjetivo(pj, { nombre: "Prueba", pv: 0, estados: [estado] });
+    // 2 × 5 con potencia 0 y Aguante 10 → explota el 30 %
+    let pj = nuevo();
+    const vidaMax = pj.vidaMax;
+    for (let i = 0; i < 4; i++) golpe(pj, { clave: "hemorragia", valor: 2, turnos: 3 });
+    if (pj.estados.hemorragia.valor !== 8) fallos.push(`Hemorragia: 4 golpes de 2 dan ${pj.estados.hemorragia.valor} (esperado 8).`);
+    if (pj.vida !== vidaMax) fallos.push("Hemorragia: quita PV antes de llegar al Aguante.");
+    golpe(pj, { clave: "hemorragia", valor: 2, turnos: 3 });
+    if (pj.vida !== vidaMax - Math.floor(vidaMax * 0.3)) fallos.push(`Hemorragia: la explosión deja ${pj.vida} PV (esperado ${vidaMax - Math.floor(vidaMax * 0.3)}).`);
+    if (pj.estados.hemorragia.valor !== 0) fallos.push("Hemorragia: no vuelve a 0 tras explotar.");
+    // La potencia más alta se queda; el sobrante sigue
+    pj = nuevo();
+    golpe(pj, { clave: "hemorragia", valor: 8, turnos: 3, potencia: 2 });
+    golpe(pj, { clave: "hemorragia", valor: 4, turnos: 3, potencia: 1 });
+    if (pj.vida !== vidaMax - Math.floor(vidaMax * 0.5)) fallos.push(`Hemorragia con potencia 2: deja ${pj.vida} PV (esperado ${vidaMax - Math.floor(vidaMax * 0.5)}).`);
+    if (pj.estados.hemorragia.valor !== 2 || pj.estados.hemorragia.potencia !== 2) fallos.push("Hemorragia: el sobrante no se queda con su potencia.");
+    // Tope del 80 % y vulnerabilidad
+    pj = nuevo();
+    pj.modificadores.push(new Modificador("Frágil", "deb_hemorragia", -0.5, TURNOS_PERMANENTE));
+    golpe(pj, { clave: "hemorragia", valor: 10, turnos: 3, potencia: 10 });
+    if (pj.vida !== vidaMax - Math.floor(vidaMax * 0.8 * 0.5)) fallos.push(`Hemorragia: tope del 80 % con vulnerabilidad ×0,5 deja ${pj.vida} PV.`);
+    // Caduca a los 3 turnos sin recargar y no quita PV al empezar el turno
+    pj = nuevo();
+    golpe(pj, { clave: "hemorragia", valor: 3, turnos: 3 });
+    for (let i = 0; i < 4; i++) iniciarTurno(pj);
+    if (pj.estados.hemorragia.valor !== 0) fallos.push("Hemorragia: no caduca a los 3 turnos.");
+    if (pj.vida !== vidaMax) fallos.push("Hemorragia: quita PV al empezar el turno.");
+    // Estados al acertar que se suman (y los que sustituyen)
+    pj = nuevo();
+    golpe(pj, { clave: "quemadura", valor: 5, turnos: 3 });
+    golpe(pj, { clave: "quemadura", valor: 2, turnos: 2 });
+    if (pj.estados.quemadura.valor !== 7 || pj.estados.quemadura.turnos !== 3) fallos.push(`Quemadura 5 + 2: ${pj.estados.quemadura.valor} (${pj.estados.quemadura.turnos} turnos), esperado 7 (3 turnos).`);
+    golpe(pj, { clave: "veneno", valor: 3, turnos: 3 });
+    golpe(pj, { clave: "veneno", valor: 2, turnos: 3 });
+    if (pj.estados.veneno.valor !== 2) fallos.push("El veneno debería sustituir, no sumarse.");
+    return fallos;
+}
+
 export function comprobarEfectosNuevos() {
     const fallos = [];
     const nuevo = () => {
@@ -788,7 +841,7 @@ export function ejecutarDebug(personaje, documento = document) {
     return {
         idaVueltaActual: actual.diferencias,
         idaVueltaPrueba: [...prueba.diferencias, ...npc.diferencias.map(d => `NPC: ${d}`), ...jefe.diferencias.map(d => `Jefe: ${d}`),
-            ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(),
+            ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(), ...comprobarHemorragia(),
             ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte(), ...comprobarApoyo(),
             ...comprobarDificultad()],
         camposSinGuardar: [...new Set([...actual.sinGuardar, ...prueba.sinGuardar, ...npc.sinGuardar, ...jefe.sinGuardar, ...pesadilla.sinGuardar])],

@@ -200,7 +200,11 @@ export function cargarArte(datos = {}) {
     if (tipo === "pasiva") {
         arte.modificadores = (Array.isArray(datos.modificadores) ? datos.modificadores : [])
             .filter(mod => mod && mod.modificado)
-            .map(mod => ({ modificado: texto(mod.modificado), numero: Math.trunc(Number(mod.numero) || 0) }));
+            // Compartir EXP o artes: solo en las oníricas; llevan a quién (con) en vez de un número
+            .filter(mod => !esModificadorCompartir(mod.modificado) || arte.onirica)
+            .map(mod => esModificadorCompartir(mod.modificado)
+                ? { modificado: mod.modificado, numero: 1, con: cargarDestinoCompartir(mod.con) }
+                : { modificado: texto(mod.modificado), numero: Math.trunc(Number(mod.numero) || 0) });
     } else {
         Object.assign(arte, {
             costePA: entero(datos.costePA, 0, 1),
@@ -505,9 +509,66 @@ export function arteActiva(pj, arte) {
     return Boolean(arte?.equipada) && !motivoInactiva(pj, arte);
 }
 
-/** Modificadores que aportan las artes pasivas equipadas y activas a un atributo (lo usa PJ.getModificador) */
+/* Compartir (habilidades oníricas, Underworld) ___________________________________
+   Dos modificadores que solo se ponen en una onírica pasiva, cada uno con su compañero (con = { id, nombre }, el
+   idPersonaje de B): compartirExp (B recibe la misma EXP que tú de muertes y recompensas, sin sumarse a la del grupo)
+   y compartirArtes (tienes las artes equipadas de B, sin gastar memoria, mientras los dos estéis en la sala). */
+export const MODIFICADORES_COMPARTIR = { compartirExp: "Compartir experiencia", compartirArtes: "Compartir artes" };
+export const esModificadorCompartir = (modificado) => Object.hasOwn(MODIFICADORES_COMPARTIR, modificado ?? "");
+
+/** { id, nombre } de un destino de compartir, o null */
+export function cargarDestinoCompartir(datos) {
+    const id = texto(datos?.id).trim().slice(0, 60);
+    return id ? { id, nombre: texto(datos?.nombre).trim().slice(0, 60) } : null;
+}
+
+/** A quién comparte pj la EXP o las artes (modificado: "compartirExp" o "compartirArtes"): { id, nombre } de la primera
+    onírica activa con ese modificador y un compañero elegido, o null */
+export function destinoCompartir(pj, modificado) {
+    if (!pj || pj.esNpc || !puedeTenerOniricas(pj)) return null;
+    for (const arte of pj.artes || []) {
+        if (!arte.onirica || arte.tipo !== "pasiva" || !arteActiva(pj, arte)) continue;
+        const mod = (arte.modificadores || []).find(m => m.modificado === modificado && m.con?.id);
+        if (mod && mod.con.id !== pj.idPersonaje) return mod.con;
+    }
+    return null;
+}
+
+/* Artes prestadas (compartir artes): las artes equipadas de B que tiene A mientras los dos están en la sala. No se
+   guardan en la ficha (solo existen con B conectado): viven aquí, por personaje, y la interfaz las pone y las quita */
+const prestadas = new WeakMap();
+
+/** Pone las artes prestadas de un personaje: { de: { id, nombre }, artes } o null para quitarlas */
+export function setArtesPrestadas(pj, datos) {
+    if (!pj) return;
+    if (!datos?.artes?.length) {
+        prestadas.delete(pj);
+        return;
+    }
+    const artes = datos.artes.map(arte => ({ ...cargarArte({ ...arte, onirica: false }), equipada: true, prestada: true, idCatalogo: null }))
+        .filter(arte => !arte.onirica);
+    prestadas.set(pj, { de: cargarDestinoCompartir(datos.de), artes });
+}
+/** Lista de artes prestadas (vacía si no tiene) */
+export const artesPrestadas = (pj) => prestadas.get(pj)?.artes ?? [];
+/** De quién son las artes prestadas ({ id, nombre }) o null */
+export const duenoPrestadas = (pj) => prestadas.get(pj)?.de ?? null;
+
+/* Copias limpias de las artes equipadas que se prestan (ni oníricas ni prestadas): para enviarlas a quien las copia */
+export function artesParaPrestar(pj) {
+    return (pj?.artes || []).filter(arte => arte.equipada && !arte.onirica && !arte.prestada)
+        .map(arte => {
+            const copia = cargarArte(structuredClone(arte));
+            delete copia.equipada;
+            return copia;
+        });
+}
+
+/** Modificadores que aportan las artes pasivas equipadas y activas a un atributo (lo usa PJ.getModificador). Cuentan
+    también las prestadas (compartir artes), si cumple sus requisitos */
 export function modificadorArtes(pj, atributo) {
-    return (pj.artes || [])
+    if (esModificadorCompartir(atributo)) return 0;
+    return [...(pj.artes || []), ...artesPrestadas(pj)]
         .filter(arte => arte.tipo === "pasiva" && arteActiva(pj, arte))
         .reduce((suma, arte) => suma + arte.modificadores
             .reduce((s, mod) => s + (mod.modificado === atributo ? Number(mod.numero) || 0 : 0), 0), 0);

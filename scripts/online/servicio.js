@@ -752,7 +752,10 @@ export async function publicarEstadoSala(datos) {
         notoriedad: enteroPositivo(datos.notoriedad),
         alerta: enteroPositivo(datos.alerta),
         // Sus cristales de mascota: el máster los ve y los revisa
-        mascotas: cargarMascotasEstado(datos.mascotas)
+        mascotas: cargarMascotasEstado(datos.mascotas),
+        // Compartir EXP (onírica): idPersonaje de quien recibe la misma EXP; el máster lo usa al repartir. Solo se
+        // escribe si hay (las reglas de firestore.rules deben admitir compartirExp)
+        ...(typeof datos.compartirExp === "string" && datos.compartirExp ? { compartirExp: datos.compartirExp.slice(0, 60) } : {})
     };
     // El turno solo no provoca escritura (viaja en los eventos de turno): va con la siguiente que haya
     const clave = `${estado.sala.codigo}|${personajeLocal.id}|${JSON.stringify(sinTurno(documento))}`;
@@ -1177,7 +1180,8 @@ function escucharSala(codigo) {
                     statsConUw: datos.uw !== true ? cargarEstadisticas(datos.statsConUw) : null,
                     hab: cargarHabilidades(datos.hab),
                     notoriedad: enteroPositivo(datos.notoriedad), alerta: enteroPositivo(datos.alerta),
-                    mascotas: cargarMascotasEstado(datos.mascotas), mascota: datos.mascota === true, pendientes: enteroPositivo(datos.pendientes)
+                    mascotas: cargarMascotasEstado(datos.mascotas), mascota: datos.mascota === true, pendientes: enteroPositivo(datos.pendientes),
+                    compartirExp: typeof datos.compartirExp === "string" ? datos.compartirExp.slice(0, 60) : null
                 }];
             }));
             avisar("estadosSala", getEstadosSala());

@@ -1822,6 +1822,10 @@ function aceptarPerfil() {
     if (creando && pj.esNpc) {
         pj.idPlantilla = compendio.anadirPlantilla(pj);
         subirCompendio();
+        // Si ya hay otro NPC con ese nombre en la sesión, se numeran (la plantilla conserva el nombre)
+        const { nombre, renombrado } = master.numerarNpc(pj.nombre);
+        pj.nombre = nombre;
+        if (renombrado) aplicarRenombrado(renombrado);
     }
     volverAlCompendio = false;
     const json = pj.toJSONString();
@@ -2063,7 +2067,9 @@ function pintarCompendio() {
                     <div class="objeto-detalle">${r.pesadilla ? "" : `LV ${escaparHtml(r.nivel ?? "?")} · `}${r.jefe ? `${escaparHtml(r.fases)} fase${r.fases === 1 ? "" : "s"} · ` : ""}${escaparHtml(r.vidaMax ?? "?")} PV${r.pesadilla ? "" : ` · ${escaparHtml(r.exp ?? 0)} EXP`}</div>
                 </div>
                 <div class="objeto-acciones">
-                    ${botonObjeto("usar", "anadirAmigo", "Añadir una copia a la sesión")}
+                    ${r.jefe || r.pesadilla
+                        ? botonObjeto("usar", "anadirAmigo", "Añadir una copia a la sesión")
+                        : `<button type="button" class="btn-objeto" data-accion="usar" data-copias title="Añadir una copia a la sesión (mantén pulsado 2 s para añadir varias)" aria-label="Añadir una copia a la sesión">${iconoSao("anadirAmigo")}</button>`}
                     ${r.jefe || r.pesadilla ? "" : botonObjeto("crearJefe", "jefe", "Crear un jefe a partir de este NPC")}
                     ${botonObjeto("editar", "editar", "Editar plantilla")}
                     ${botonObjeto("duplicar", "duplicar", "Duplicar plantilla")}
@@ -2164,16 +2170,109 @@ function dejarCompendio(despues) {
     bootstrap.Modal.getOrCreateInstance(ventana).hide();
 }
 
+/* Máximo de copias de un NPC que se añaden a la vez (pulsación larga en Añadir del compendio) */
+const MAX_COPIAS_NPC = 10;
+const MS_PULSACION_COPIAS = 2000;
+
+/* Añade cantidad copias de una plantilla del compendio a la sesión. Los NPC con el mismo nombre se numeran
+   (numerarNpc): «Rata 1», «Rata 2»... */
+function anadirCopiasCompendio(id, cantidad = 1) {
+    const nombres = [];
+    for (let i = 0; i < cantidad; i++) {
+        const json = compendio.copiaDePlantilla(id);
+        if (!json) break;
+        const copia = JSON.parse(json);
+        if (copia.esNpc) {
+            const { nombre, renombrado } = master.numerarNpc(copia.nombre);
+            copia.nombre = nombre;
+            if (renombrado) aplicarRenombrado(renombrado);
+        }
+        master.guardar(copia.idPersonaje, { json: JSON.stringify(copia), guardada: "" });
+        master.anadirASesion(copia.idPersonaje);
+        nombres.push(copia.nombre || "Sin nombre");
+    }
+    if (!nombres.length) return;
+    actualizarHudMaster();
+    ctx.aviso("Compendio", [nombres.length === 1 ? `${nombres[0]} añadido a la sesión.` : `Añadidos a la sesión: ${nombres.join(", ")}.`]);
+}
+
+/* Un NPC de la sesión renombrado al numerar (personajesMaster ya ha guardado su ficha): si es el de la ficha, cambia
+   también el nombre en pantalla; si estaba oculto en la sala, el nombre nuevo también lo está (ocultos van por nombre) */
+function aplicarRenombrado({ id, antes, despues }) {
+    if (!ctx.lectura() && id === ctx.personaje().idPersonaje) {
+        ctx.personaje().nombre = despues;
+        ctx.actualizar();
+    }
+    const sala = getSalaMaster();
+    if (sala?.ocultos.has(claveOcultoSala(sala.uid, antes))) {
+        ocultarPersonajeSala(sala.uid, despues, true).catch(error => console.warn("No se pudo ocultar el NPC renombrado:", error));
+    }
+}
+
+/* Ventana para elegir cuántas copias añadir (#modalCantidadNpc) */
+let plantillaCopias = null;
+function abrirCantidadNpc(id) {
+    const plantilla = compendio.listar().find(p => p.id === id);
+    if (!plantilla) return;
+    plantillaCopias = id;
+    el("nombreCantidadNpc").textContent = plantilla.nombre || "Sin nombre";
+    el("inputCantidadNpc").value = 2;
+    el("inputCantidadNpc").dispatchEvent(new Event("change", { bubbles: true }));
+    // Se oculta el compendio y se vuelve a él al cerrar (inicializarCopiasNpc)
+    dejarCompendio(() => {
+        const ventana = el("modalCantidadNpc");
+        ventana.dataset.sinSonidoAbrir = "1";
+        bootstrap.Modal.getOrCreateInstance(ventana).show();
+    });
+}
+
+/* Pulsación larga en el botón Añadir de un NPC normal del compendio: abre la ventana de cantidad. Un clic corto
+   añade una copia (lo hace el click de la lista; tras la pulsación larga ese click se ignora) */
+let pulsacionCopias = null;
+let finPulsacionCopias = 0; // hora en que se abrió la ventana por una pulsación larga
+function inicializarCopiasNpc() {
+    const lista = el("listaCompendio");
+    const cancelar = () => {
+        if (!pulsacionCopias) return;
+        clearTimeout(pulsacionCopias.temporizador);
+        pulsacionCopias.boton.classList.remove("pulsando");
+        pulsacionCopias = null;
+    };
+    lista.addEventListener("pointerdown", (e) => {
+        const boton = e.target.closest('button[data-accion="usar"][data-copias]');
+        if (!boton || e.button > 0) return;
+        cancelar();
+        boton.classList.add("pulsando");
+        pulsacionCopias = {
+            boton,
+            temporizador: setTimeout(() => {
+                const id = boton.closest("[data-id]")?.dataset.id;
+                cancelar();
+                finPulsacionCopias = Date.now();
+                reproducir("click");
+                if (id) abrirCantidadNpc(id);
+            }, MS_PULSACION_COPIAS)
+        };
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(tipo => lista.addEventListener(tipo, cancelar, true));
+    // En táctil la pulsación larga abre el menú del navegador
+    lista.addEventListener("contextmenu", (e) => { if (e.target.closest("button[data-copias]")) e.preventDefault(); });
+    el("inputCantidadNpc").max = MAX_COPIAS_NPC;
+    el("btnAceptarCantidadNpc").addEventListener("click", () => {
+        const cantidad = Math.min(MAX_COPIAS_NPC, Math.max(1, Math.trunc(Number(el("inputCantidadNpc").value) || 1)));
+        const id = plantillaCopias;
+        plantillaCopias = null;
+        bootstrap.Modal.getOrCreateInstance(el("modalCantidadNpc")).hide();
+        if (id) anadirCopiasCompendio(id, cantidad);
+    });
+    prepararFormularioSao(el("formCantidadNpc"));
+    el("modalCantidadNpc").addEventListener("hidden.bs.modal", () => abrirCompendio());
+}
+
 async function accionCompendio(id, accion) {
     const nombre = compendio.listar().find(p => p.id === id)?.nombre || "Sin nombre";
     if (accion === "usar") {
-        const json = compendio.copiaDePlantilla(id);
-        if (!json) return;
-        const copia = JSON.parse(json);
-        master.guardar(copia.idPersonaje, { json, guardada: "" });
-        master.anadirASesion(copia.idPersonaje);
-        actualizarHudMaster();
-        ctx.aviso("Compendio", [`${nombre} añadido a la sesión.`]);
+        anadirCopiasCompendio(id, 1);
         return;
     }
     if (accion === "editar") {
@@ -2238,6 +2337,8 @@ function inicializarCompendio() {
         const boton = e.target.closest("button[data-accion]");
         const id = boton?.closest("[data-id]")?.dataset.id;
         if (!id || boton.disabled) return;
+        // El click que sigue a una pulsación larga (ya ha abierto la ventana de cantidad)
+        if (Date.now() - finPulsacionCopias < 1500) return;
         reproducir("click");
         accionCompendio(id, boton.dataset.accion);
     });
@@ -2293,6 +2394,7 @@ export function inicializarMaster(contexto) {
     inicializarPersonajesMaster();
     inicializarPerfilMaster();
     inicializarCompendio();
+    inicializarCopiasNpc();
 }
 
 /* Mascotas de los jugadores (mascotas.js) _________________________________________

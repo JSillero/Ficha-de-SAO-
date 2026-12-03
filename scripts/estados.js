@@ -3,7 +3,7 @@
 // No toca el DOM: recibe el personaje, lo modifica y devuelve lo que ha pasado.
 
 import { TURNOS_PERMANENTE } from "./modificador.js";
-import { efectoHielo, salirDeSigilo, dannoHemorragia } from "./turno.js";
+import { efectoHielo, salirDeSigilo } from "./turno.js";
 import { ELEMENTOS } from "./equipamiento.js";
 import { aciertoMaximo, defensaParalisisNpc, esPesadilla } from "./npc.js";
 
@@ -34,8 +34,8 @@ export const ESTADOS_INFO = {
         descripcion: "No puede actuar mientras dure el estado." },
     veneno: { etiqueta: "Envenenado", icono: "veneno", color: "#5E9E2F", unidad: "PV/turno", turnos: DURACION_ELEMENTAL, valorPorDefecto: 2,
         descripcion: "Pierde PV cada turno. Se cura con antídoto del nivel del veneno." },
-    hemorragia: { etiqueta: "Hemorragia", icono: "hemorragia", color: "#B0172B", unidad: "Acumulado", turnos: DURACION_ELEMENTAL,
-        descripcion: "Se acumula. Cada turno quita el Aguante en PV por cada vez que el acumulado lo contiene (Aguante 8: 15 → 8 PV, 20 → 16 PV) hasta que se cura." },
+    hemorragia: { etiqueta: "Hemorragia", icono: "hemorragia", color: "#B0172B", unidad: "Acumulado", turnos: DURACION_ELEMENTAL, potencia: true,
+        descripcion: "Se acumula (cada golpe suma y reinicia 3 turnos; se queda la potencia más alta). Al llegar al Aguante explota: quita el 30 % de los PV máximos más un 10 % por punto de potencia (como mucho el 80 %; los jefes, la mitad), multiplicado por la vulnerabilidad, y vuelve a 0." },
     regeneracion: { etiqueta: "Regeneración", icono: "regeneracion", color: "#E05583", unidad: "PV/turno", turnos: DURACION_ELEMENTAL,
         descripcion: "Recupera PV cada turno (comida, artes, cristales). El equipo y los modificadores de Regeneración se suman a este valor." },
     aturdido: { etiqueta: "Aturdido", icono: "aturdido", color: "#16A085", unidad: null, turnos: DURACION_ELEMENTAL,
@@ -110,6 +110,110 @@ export function activarEstado(pj, estado, valor = ESTADOS_INFO[estado]?.valorPor
 export function quitarEstado(pj, estado) {
     pj.estados[estado] = { valor: 0, turnos: 0 };
     pj.calcularCaracteristicas();
+}
+
+/* Estados con valor que se suman al recibirlos de un golpe, objeto o comida (estados al acertar): el valor se suma al
+   que ya había y se queda la duración más larga. Los demás (veneno, wither, regeneración...) sustituyen. La rotura y
+   el escudo inhabilitado se suman por su lado (aplicarEfectosPrevios) y la hemorragia, con acumularHemorragia. */
+export const ESTADOS_ACUMULABLES = ["quemadura", "electrocutado", "congelacion", "deslumbrado", "oscuridad", "embriaguez"];
+
+/** Suma valor a un estado acumulable; turnos = el mayor entre el que tenía y el nuevo (permanente gana). Devuelve el total */
+export function sumarEstado(pj, estado, valor, turnos = ESTADOS_INFO[estado]?.turnos ?? TURNOS_PERMANENTE) {
+    const anterior = pj.estados[estado];
+    const actual = Number(anterior?.valor) || 0;
+    if (!(actual > 0)) {
+        activarEstado(pj, estado, valor, turnos);
+        return valor;
+    }
+    const turnosAntes = Number(anterior.turnos);
+    const permanente = turnos === TURNOS_PERMANENTE || turnosAntes === TURNOS_PERMANENTE;
+    const nuevos = permanente ? TURNOS_PERMANENTE : Math.max(turnosAntes || 0, turnos);
+    const datos = { ...anterior, valor: actual + valor, turnos: nuevos };
+    if (permanente) delete datos.turnosTotales;
+    else if (nuevos !== turnosAntes) datos.turnosTotales = nuevos;
+    pj.estados[estado] = datos;
+    pj.calcularCaracteristicas();
+    if (estado === "oscuridad") pj.vida = Math.min(pj.vida, pj.vidaMax);
+    return actual + valor;
+}
+
+/* Hemorragia (05-combate-y-estados.md §4.1) ________________________________________ */
+
+/* % de los PV máximos que quita al explotar: 30 % + 10 % por punto de potencia, como mucho el 80 % */
+export const PCT_HEMORRAGIA_BASE = 30;
+export const PCT_HEMORRAGIA_POR_POTENCIA = 10;
+export const PCT_HEMORRAGIA_MAX = 80;
+export const MAX_POTENCIA_HEMORRAGIA = 10;
+
+export const potenciaHemorragia = (potencia) =>
+    Math.min(MAX_POTENCIA_HEMORRAGIA, Math.max(0, Math.trunc(Number(potencia) || 0)));
+
+/** % de los PV máximos que quita la explosión (sin la vulnerabilidad ni la mitad de los jefes) */
+export function porcentajeHemorragia(potencia) {
+    return Math.min(PCT_HEMORRAGIA_MAX, PCT_HEMORRAGIA_BASE + PCT_HEMORRAGIA_POR_POTENCIA * potenciaHemorragia(potencia));
+}
+
+/* Explosiones pendientes de animar en la interfaz (por personaje): { veces, danno } */
+const explosionesHemorragia = new WeakMap();
+/** Las explosiones de hemorragia desde la última vez que se preguntó (y las borra): { veces, danno } o null */
+export function tomarExplosionesHemorragia(pj) {
+    const datos = explosionesHemorragia.get(pj) ?? null;
+    explosionesHemorragia.delete(pj);
+    return datos;
+}
+
+/* Un jefe (jefes.js: NPC con fases) recibe la mitad */
+const esJefeHemorragia = (pj) => Boolean(pj?.esNpc && pj.esJefe && !pj.esPesadilla && pj.npc?.fases?.length);
+
+/** PV que quitaría una explosión de hemorragia con esa potencia */
+export function dannoExplosionHemorragia(pj, potencia) {
+    const vulnerabilidad = typeof pj.getVulnerabilidadHemorragia === "function" ? pj.getVulnerabilidadHemorragia() : 1;
+    const factor = (porcentajeHemorragia(potencia) / 100) * (esJefeHemorragia(pj) ? 0.5 : 1) * vulnerabilidad;
+    return Math.max(0, Math.floor((Number(pj.vidaMax) || 0) * factor));
+}
+
+/**
+ * Acumula hemorragia: suma el acumulado, se queda la potencia más alta y reinicia los 3 turnos. Si llega al Aguante
+ * explota (quita el % de los PV máximos) y el acumulado baja en el Aguante; lo que sobra se queda con la misma potencia
+ * (puede volver a explotar). Las pesadillas no sangran.
+ * @returns {string[]} resumen
+ */
+export function acumularHemorragia(pj, cantidad, potencia = 0) {
+    cantidad = Math.max(0, Math.floor(Number(cantidad) || 0));
+    if (cantidad === 0) return [];
+    if (esPesadilla(pj)) return ["Hemorragia: sin efecto en una pesadilla"];
+    pj.calcularCaracteristicas();
+    const anterior = pj.estados.hemorragia;
+    const tenia = Number(anterior?.valor) || 0;
+    const potenciaFinal = Math.max(tenia > 0 ? potenciaHemorragia(anterior?.potencia) : 0, potenciaHemorragia(potencia));
+    let total = tenia + cantidad;
+    const aguante = Number(pj.aguante) || 0;
+    const resumen = [];
+    // Sin Aguante (0) nunca explotaría: explota con cada punto
+    const umbral = aguante > 0 ? aguante : 1;
+    let explosiones = 0;
+    while (total >= umbral && explosiones < 20) {
+        total -= umbral;
+        explosiones++;
+        const danno = dannoExplosionHemorragia(pj, potenciaFinal);
+        const antes = pj.vida;
+        pj.vida -= danno;
+        const previa = explosionesHemorragia.get(pj);
+        explosionesHemorragia.set(pj, { veces: (previa?.veces ?? 0) + 1, danno: (previa?.danno ?? 0) + danno });
+        const extra = [esJefeHemorragia(pj) ? "jefe: la mitad" : "", (pj.getVulnerabilidadHemorragia?.() ?? 1) !== 1
+            ? `vulnerabilidad ×${conComa(Math.round(pj.getVulnerabilidadHemorragia() * 100) / 100)}` : ""].filter(Boolean).join(", ");
+        resumen.push(`¡La hemorragia explota! ${porcentajeHemorragia(potenciaFinal)} % de los PV máximos${extra ? ` (${extra})` : ""}: −${danno} PV (PV: ${antes} → ${pj.vida})`);
+    }
+    pj.estados.hemorragia = total > 0
+        ? { valor: total, turnos: DURACION_ELEMENTAL, turnosTotales: DURACION_ELEMENTAL, ...(potenciaFinal > 0 ? { potencia: potenciaFinal } : {}) }
+        : { valor: 0, turnos: 0 };
+    if (total > 0) resumen.push(`Hemorragia ${total}/${umbral}${potenciaFinal > 0 ? ` (potencia ${potenciaFinal})` : ""}: explota al llegar al Aguante`);
+    if (explosiones > 0 && pj.enSigilo) {
+        salirDeSigilo(pj);
+        resumen.push("Pierdes el sigilo");
+    }
+    pj.calcularCaracteristicas();
+    return resumen;
 }
 
 /* Suma daño elemental a un estado y reinicia su contador a 3 turnos */
@@ -336,13 +440,7 @@ export function aplicarDanno(pj, cantidad, tipo, opciones = {}) {
             break;
         }
         case "hemorragia": {
-            const actual = Number(pj.estados.hemorragia?.valor) || 0;
-            const total = actual + cantidad;
-            pj.estados.hemorragia = { ...pj.estados.hemorragia, valor: total, turnos: TURNOS_PERMANENTE };
-            const sangrado = dannoHemorragia(total, pj.aguante);
-            resumen.push(sangrado > 0
-                ? `Hemorragia ${total} (Aguante ${pj.aguante}): −${sangrado} PV cada turno`
-                : `Hemorragia ${total}: sin efecto hasta llegar al Aguante (${pj.aguante})`);
+            resumen.push(...acumularHemorragia(pj, cantidad, opciones.potencia ?? 0));
             break;
         }
         default:

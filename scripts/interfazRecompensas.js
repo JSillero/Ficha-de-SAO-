@@ -145,14 +145,19 @@ async function enviar() {
         exp: borrador.exp, cor: borrador.cor, desbloqueos: borrador.desbloqueos,
         objetos: borrador.objetos.map(o => structuredClone(o))
     };
+    // Compartir EXP (onírica): los compañeros elegidos por los destinatarios reciben también la EXP
+    const compartida = datos.exp > 0 ? ctx.expCompartida(destinatarios, datos.exp) : [];
+    const compartidaPropia = compartida.filter(e => e.instancia.startsWith("m-"));
+    const compartidaAjena = compartida.filter(e => !e.instancia.startsWith("m-"));
     // Los del máster (m-<id>) se aplican aquí; el resto, con un solo evento
     const propios = destinatarios.filter(i => i.startsWith("m-"));
     const ajenos = destinatarios.filter(i => !i.startsWith("m-"));
     const boton = el("btnEnviarRecompensa");
-    if (ajenos.length) {
+    if (ajenos.length || compartidaAjena.length) {
         boton.disabled = true;
         try {
-            await emitirPrivado("recompensa", { para: PARA_TODOS, destinatarios: ajenos, ...datos }, { personaje: "Máster" });
+            await emitirPrivado("recompensa", { para: PARA_TODOS, destinatarios: ajenos, ...datos,
+                ...(compartidaAjena.length ? { compartida: compartidaAjena } : {}) }, { personaje: "Máster" });
         } catch (error) {
             console.warn("No se pudo enviar la recompensa", error);
             ctx.aviso("Recompensa", ["No se pudo enviar la recompensa. Comprueba la conexión y vuelve a intentarlo."]);
@@ -165,6 +170,7 @@ async function enviar() {
     borrador = nuevoBorrador();
     modal().hide();
     propios.forEach(instancia => ctx.aplicarRecompensa(instancia, datos));
+    ctx.aplicarExpCompartida(compartidaPropia, "recompensa del máster");
     if (ajenos.length) ctx.aviso("Recompensa enviada", [`Para ${ajenos.map(i => nombres.get(i) ?? "un personaje").join(", ")}.`]);
 }
 

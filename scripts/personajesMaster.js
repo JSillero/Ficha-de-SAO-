@@ -147,6 +147,43 @@ export function nombreUsado(nombre, salvoId = null) {
     return todos().find(p => p.id !== salvoId && !p.resumen?.npc && normalizarNombre(p.resumen?.nombre) === buscado) ?? null;
 }
 
+/* Nombre sin el número final ("Rata 2" → "Rata") */
+const baseNpc = (nombre) => String(nombre ?? "").trim().replace(/\s+\d+$/, "").trim();
+
+/**
+ * Nombre para un NPC que entra en la sesión: si otro NPC de la sesión ya usa ese nombre (o el mismo con número),
+ * los numera: el que se llama exactamente así pasa a «Base 1» (se guarda aquí) y el nuevo recibe el siguiente número
+ * libre («Base 2»...). Devuelve { nombre, renombrado: { id, antes, despues } | null }. Sin coincidencias, el nombre.
+ */
+export function numerarNpc(nombre) {
+    const base = baseNpc(nombre) || String(nombre ?? "").trim();
+    if (!base) return { nombre, renombrado: null };
+    const clave = normalizarNombre(base);
+    const npcs = idsEnSesion().map(id => ({ id, resumen: leer().personajes[id]?.resumen })).filter(p => p.resumen?.npc);
+    const delMismoTipo = npcs.filter(p => normalizarNombre(baseNpc(p.resumen.nombre)) === clave);
+    if (!delMismoTipo.length) return { nombre, renombrado: null };
+    const usados = new Set(delMismoTipo.map(p => normalizarNombre(p.resumen.nombre)));
+    const libre = () => {
+        let n = 1;
+        while (usados.has(normalizarNombre(`${base} ${n}`))) n++;
+        usados.add(normalizarNombre(`${base} ${n}`));
+        return `${base} ${n}`;
+    };
+    let renombrado = null;
+    const sinNumero = delMismoTipo.find(p => normalizarNombre(p.resumen.nombre) === clave);
+    if (sinNumero) {
+        const despues = libre();
+        const datos = datosPersonaje(sinNumero.id);
+        try {
+            const pj = JSON.parse(datos.json);
+            pj.nombre = despues;
+            guardar(sinNumero.id, { json: JSON.stringify(pj), resumen: { ...sinNumero.resumen, nombre: despues } });
+            renombrado = { id: sinNumero.id, antes: sinNumero.resumen.nombre, despues };
+        } catch { /* ficha ilegible: se deja como está */ }
+    }
+    return { nombre: libre(), renombrado };
+}
+
 /**
  * Guarda (o crea) un personaje. campos: { json?, guardada?, nube?, idNube?, resumen? }; lo que no se pasa se
  * conserva. Sin resumen, se calcula del json si cambia. Devuelve false si no cabe en el navegador.

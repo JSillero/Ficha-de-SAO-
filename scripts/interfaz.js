@@ -1,4 +1,4 @@
-import Equipamiento, { ARMAS, TIPOS_DOS_MANOS, TIPOS_ESCUDO, TIPOS_ARMADURA, TIPO_ACCESORIO, TIPO_RELIQUIA, ELEMENTOS, cargarValoresElementales, cargarDebilidades,
+import Equipamiento, { ARMAS, TIPOS_DOS_MANOS, TIPOS_ESCUDO, TIPOS_ARMADURA, TIPO_ACCESORIO, TIPO_RELIQUIA, ELEMENTOS, DEBILIDADES, MIN_DEBILIDAD, cargarValoresElementales, cargarDebilidades,
     esArmaFuego, TIPOS_ARMA_FUEGO, TIPOS_ARMA_CAC, MAX_DISPAROS, MAX_CARGADOR, tipoArmaduraDe,
     esInstrumento, TIPOS_INSTRUMENTO, MAX_OBJETIVOS_INSTRUMENTO } from "./equipamiento.js";
 import { prepararInstrumento, contextoInstrumento, objetivosInstrumento } from "./instrumentos.js";
@@ -13,7 +13,8 @@ import PJ, { HABILIDADES_UNDERWORLD } from "./PJ.js";
 import { VALORES_COMBATE, PROFESIONES, crearResumenFicha, estadisticasProtagonista, estadisticasSinUnderworld, estadisticasConUnderworld } from "./resumenFicha.js";
 import {
     VALORES_NPC, MAX_TIRADAS_NPC, MAX_PARTES_NPC, cargarTiradaNpc, parteNpc, tieneParte, partesExtra, parteQueOcupa,
-    partesDeEquipoNpc, motivoNoQuitarParte, quitarParte, anadirParte, anadirBrazo, esCuerpoPorDefecto, PARTE_DE_MANO, esPesadilla
+    partesDeEquipoNpc, motivoNoQuitarParte, quitarParte, anadirParte, anadirBrazo, esCuerpoPorDefecto, PARTE_DE_MANO, esPesadilla,
+    aciertoMaximo, defensaParalisisNpc, DEFENSA_MINIMA_NPC
 } from "./npc.js";
 import { pasarFaseSiToca, numeroFases, esJefe, barrasJefe, faseActual } from "./jefes.js";
 import { tirarFalloEmbriaguez } from "./embriaguez.js";
@@ -49,9 +50,10 @@ import {
     puedeGastarVarias, gastarVarias, gastarTodas, partesDeMano, estaIncapacitado,
     iniciarTurno, gastarAccion, devolverAccion, puedeGastar, accionesRestantes,
     correr, puedeCorrer, puedeMoverse, velocidadMovimiento, velocidadCorrer,
-    modoSigiloPorArmadura, puedeEntrarEnSigilo, entrarEnSigilo, salirDeSigilo, dannoHemorragia, parteDisponible, sinEquipo, manoVacia
+    modoSigiloPorArmadura, puedeEntrarEnSigilo, entrarEnSigilo, salirDeSigilo, parteDisponible, sinEquipo, manoVacia
 } from "./turno.js";
-import { ESTADOS_INFO, TIPOS_DANNO, aplicarDanno, activarEstado, quitarEstado, estaActivo, estiloColor, CURAR_NEGATIVOS, noSeCura } from "./estados.js";
+import { ESTADOS_INFO, TIPOS_DANNO, aplicarDanno, activarEstado, quitarEstado, estaActivo, estiloColor, CURAR_NEGATIVOS, noSeCura,
+    potenciaHemorragia, porcentajeHemorragia, dannoExplosionHemorragia, MAX_POTENCIA_HEMORRAGIA, tomarExplosionesHemorragia } from "./estados.js";
 import { cargarEstadoAlAcertar, cargarEstadosAlAcertar, describirEstadosAlAcertar, MAX_ESTADOS_AL_ACERTAR } from "./estadosAlAcertar.js";
 import { iconoSao, tieneIconoSao } from "./iconos.js";
 import { mostrarPopup, getHistorialPopups, vaciarHistorialPopups } from "./popups.js";
@@ -92,7 +94,7 @@ import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPe
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
 import { reproducir, iniciarBucle, pararBucle, precargarSonidos, estaSilenciado, setSilenciado } from "./sonidos.js";
-import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad } from "./debug.js";
+import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarHemorragia, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad } from "./debug.js";
 import {
     descargarCatalogo, copiarDelCatalogo, estadoRequisitos, motivoRequisitos, ranurasUsadas, PARTES_USO_ARTE,
     equiparArte, desequiparArte, motivoNoEquiparArte, motivoNoDesequiparArte, usarArte, motivoNoUsarArte, partesDeArte,
@@ -102,7 +104,8 @@ import {
     motivoInactiva, crearOnirica, motivoNoCrearOnirica, arteActiva, puedeTenerOniricas,
     cargarCaraDado, caraDadoVacia, MIN_CARAS_DADO_ARTE, MAX_CARAS_DADO_ARTE, MAX_RETIRADAS_DADO_ARTE, MAX_MULT_BONO_CAC,
     ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ETIQUETAS_ARMADURA as ETIQUETAS_TIPO_ARMADURA,
-    ETIQUETAS_PROFESION as ETIQUETAS_PROFESION_ARTE
+    ETIQUETAS_PROFESION as ETIQUETAS_PROFESION_ARTE,
+    MODIFICADORES_COMPARTIR, esModificadorCompartir, destinoCompartir, setArtesPrestadas, artesPrestadas, duenoPrestadas, artesParaPrestar
 } from "./artes.js";
 
 let personaje = new PJ(); //objeto que almaacena y define el comportamiento y limites de toda la informacion relevante
@@ -449,6 +452,9 @@ function actualizarTodo() {
     aplicarModoNpc();
     ajustarInventario(personaje); // la capacidad cambia con el equipo, la comida o los modificadores
     comprobarTruequeColgado(); // trueque que se quedó a medias (pestaña cerrada): devuelve lo apartado
+    // Compartir artes (onírica): las de tu compañero mientras esté en la sala; y reenviar las tuyas si cambian
+    comprobarPrestamoArtes();
+    reenviarArtesPrestadas();
     // En modo lectura no se avisa de nada: la ficha no es del máster
     if (!lectura) {
         comprobarMemoriaArtes();
@@ -530,7 +536,9 @@ function estadoParaGrupo(pj) {
         notoriedad: pj.notoriedad,
         alerta: pj.alertaSistema,
         // Cristales de mascota (el máster los ve en su cabecera para revisarlos)
-        mascotas: MODO_MASTER ? [] : listaMascotas(pj)
+        mascotas: MODO_MASTER ? [] : listaMascotas(pj),
+        // Compartir EXP (onírica): a quién (idPersonaje); solo el máster lo lee al repartir
+        compartirExp: destinoCompartir(pj, "compartirExp")?.id ?? null
     };
 }
 
@@ -853,6 +861,53 @@ function companerosExp(instancia) {
     return candidatos.filter(p => p.grupo === elegido.grupo && p.instancia !== instancia);
 }
 
+/* Compartir EXP (onírica, artes.js) ___________________________________________
+   Quien la tiene (A) elige a un compañero (B): cuando A recibe EXP de una muerte o de una recompensa, B recibe la
+   misma si está conectado en la sala. No se suma a lo que B ya recibe (p. ej. el 50 % del grupo): B se queda con lo
+   mayor. Lo calcula el máster al repartir con lo que publica cada jugador (compartirExp de su estado de la sala). */
+
+/* A quién comparte la EXP un candidato (idPersonaje) o null: los del máster, por su ficha; los demás, por su estado */
+function destinoExpDe(candidato) {
+    if (!candidato) return null;
+    if (candidato.instancia?.startsWith("m-")) return destinoCompartir(npcPorId(candidato.id ?? candidato.instancia.slice(2)), "compartirExp")?.id ?? null;
+    const id = candidato.id && getSalaMaster()?.estados?.[candidato.id]?.compartirExp;
+    return typeof id === "string" && id ? id : null;
+}
+
+/** EXP de más por compartir: recibidos = Map(instancia → EXP que recibe). Devuelve Map(instancia de B → lo que le
+    falta para llegar a la de A); nada si B ya recibe lo mismo o más. Sin cadenas: lo compartido no se vuelve a compartir */
+function expCompartida(recibidos) {
+    const candidatos = candidatosExp();
+    const idDe = (p) => p.id ?? (p.instancia?.startsWith("m-") ? p.instancia.slice(2) : null);
+    const extra = new Map();
+    for (const [instancia, cantidad] of recibidos) {
+        if (!(cantidad > 0)) continue;
+        const idB = destinoExpDe(candidatos.find(p => p.instancia === instancia));
+        const b = idB && candidatos.find(p => idDe(p) === idB && p.instancia !== instancia);
+        if (!b) continue;
+        const falta = cantidad - (recibidos.get(b.instancia) ?? 0);
+        if (falta > (extra.get(b.instancia) ?? 0)) extra.set(b.instancia, falta);
+    }
+    return extra;
+}
+
+/* Aplica la EXP compartida a los personajes de esta pestaña (lista [{ instancia, cantidad }] del evento) */
+function aplicarExpCompartida(lista, motivo) {
+    (Array.isArray(lista) ? lista : []).slice(0, 20).forEach(entrada => {
+        const instancia = String(entrada?.instancia ?? "");
+        const cantidad = cantidadSegura(entrada?.cantidad);
+        if (!cantidad || !esDeEstaPestana(instancia)) return;
+        const pj = leerPersonajeDeInstancia(instancia);
+        if (!pj || pj.esNpc) return;
+        const nivelAntes = pj.nivel;
+        conPersonajeDeInstancia(instancia, (p) => p.setExp((Number(p.experiencia) || 0) + cantidad));
+        const despues = leerPersonajeDeInstancia(instancia);
+        const lineas = [`+${cantidad} EXP${motivo ? ` (${motivo})` : ""}`];
+        if (despues && despues.nivel > nivelAntes) lineas.push(`¡Sube a nivel ${despues.nivel}!`);
+        mostrarPopupInfo(`${escaparHtml(despues?.nombre || "Tu personaje")}: EXP`, lineas.map(escaparHtml));
+    });
+}
+
 /* ¿Tiene este candidato a la EXP las habilidades del Underworld habilitadas? Los del máster, por su ficha guardada;
    los de los jugadores, por lo último que publicaron en su estado de la sala (uw) */
 function conUnderworldActivo(candidato) {
@@ -925,6 +980,11 @@ function repartirDerrota({ nombre, exp, cor, objetos, objetosClave, para, compan
     const botin = [cor > 0 ? `${cor} Cor` : "", ...objetos.map(o => `${o.nombre} ×${o.cantidad}`), ...objetosClave.map(o => o.nombre)].filter(Boolean);
     if (botin.length) lineas.push(`${muerte ? "Lo que llevaba" : "Recompensa"}${para ? ` para ${para.nombre || "Sin nombre"}` : ""}: ${botin.join(", ")}`);
     if (!muerte) reproducir("muerte"); // los demás lo oyen al recibir el evento (datos.sonido)
+    // Compartir EXP (onírica): lo que les falta a los compañeros elegidos para llegar a lo que recibe quien la comparte
+    const compartida = para && !muerte && exp > 0
+        ? [...expCompartida(new Map([[para.instancia, exp], ...companeros.map(p => [p.instancia, mitad])]))]
+            .map(([instancia, cantidad]) => ({ instancia, cantidad }))
+        : [];
     const evento = emitirEvento("derrota", {
         titulo: muerte ? `Lo que llevaba ${nombre}` : `${nombre} ha sido derrotado`,
         subtitulo: muerte ? "Muerte" : "Derrota",
@@ -937,7 +997,9 @@ function repartirDerrota({ nombre, exp, cor, objetos, objetosClave, para, compan
         mitad,
         botin: para ? { cor, objetos, objetosClave } : null,
         // Habilidades del Underworld habilitadas: solo lo ve quien recibe la recompensa (no va en las líneas públicas)
-        alertaSistema: Boolean(para && alertaSistema)
+        alertaSistema: Boolean(para && alertaSistema),
+        // EXP compartida (no va en las líneas públicas): [{ instancia, cantidad }]
+        ...(compartida.length ? { compartida } : {})
     }, lectura ? { forzar: true, personaje: "Máster" } : {}); // en modo lectura no sale con el nombre del jugador
     // Los personajes del máster no reciben sus propios eventos: lo suyo se aplica aquí
     if (evento) alDerrota(evento);
@@ -1010,8 +1072,116 @@ function alDerrota(evento) {
         if (despues && despues.nivel > nivelAntes) lineas.push(`¡Sube a nivel ${despues.nivel}!`);
         mostrarPopupInfo(`${escaparHtml(despues?.nombre || "Tu personaje")}: EXP de grupo`, lineas.map(escaparHtml));
     });
+    // EXP compartida (onírica de un compañero): lo que falta para llegar a lo suyo
+    aplicarExpCompartida(d.compartida, `derrota de ${npc}`);
 }
 registrarAlRecibir("derrota", alDerrota);
+
+/* Compartir artes (onírica, artes.js) ___________________________________________
+ * Quien tiene la onírica (A) copia las artes equipadas de su compañero (B) mientras los dos están en la sala: no
+ * gastan memoria y siguen los requisitos de A. Sin documentos nuevos: A pide con el privado "pedirArtes" (al entrar B
+ * en la sala, al poner la onírica o al cambiar de ficha) y la pestaña de B responde "artesCompartidas" (también cuando
+ * cambian sus artes equipadas). B no ve ningún aviso. Las artes prestadas no se guardan en la ficha. */
+const MAX_CARACTERES_ARTES_PRESTADAS = 18000; // los eventos de la sala tienen un límite
+const MS_REENVIAR_ARTES = 2000;
+/* A: lo pedido y lo recibido, por personaje (idA|idB|instancia de B) */
+let prestamoArtes = null; // { clave, pedido: ms, de: { id, nombre }, artes: [] | null }
+/* B: quién le ha pedido las artes (instancia de A → { yo: instancia de B, enviado: JSON }) */
+const pidenMisArtes = new Map();
+let temporizadorArtesPrestadas = null;
+
+/* Instancia en la sala del personaje con ese idPersonaje (no NPC), o null */
+function instanciaDeId(id) {
+    return getTodosPersonajesSala().find(p => p.id === id && !p.npc && !p.mascota)?.instancia ?? null;
+}
+
+/* Artes de un personaje listas para enviar, recortadas al límite del evento (sin descripciones si no caben) */
+function paqueteArtesPrestadas(pj) {
+    let artes = artesParaPrestar(pj);
+    if (JSON.stringify(artes).length > MAX_CARACTERES_ARTES_PRESTADAS) artes = artes.map(arte => ({ ...arte, descripcion: "" }));
+    while (artes.length && JSON.stringify(artes).length > MAX_CARACTERES_ARTES_PRESTADAS) artes.pop();
+    return artes;
+}
+
+/* A: pone, pide o quita las artes prestadas del personaje de la ficha según su onírica y si B está en la sala.
+   Devuelve si han cambiado (ya recalculadas las características) */
+function comprobarPrestamoArtes() {
+    if (lectura) return false;
+    const antes = JSON.stringify(artesPrestadas(personaje).map(arte => arte.id));
+    ponerPrestamoArtes();
+    if (JSON.stringify(artesPrestadas(personaje).map(arte => arte.id)) === antes) return false;
+    personaje.calcularCaracteristicas();
+    return true;
+}
+
+function ponerPrestamoArtes() {
+    const destino = getEstadoOnline().sala ? destinoCompartir(personaje, "compartirArtes") : null;
+    const instanciaB = destino ? instanciaDeId(destino.id) : null;
+    if (!destino || !instanciaB) {
+        setArtesPrestadas(personaje, null);
+        if (!destino) prestamoArtes = null;
+        return;
+    }
+    const clave = `${personaje.idPersonaje}|${destino.id}|${instanciaB}`;
+    // B es de esta misma pestaña (personajes del máster): se leen sin eventos
+    if (esDeEstaPestana(instanciaB)) {
+        const b = leerPersonajeDeInstancia(instanciaB);
+        setArtesPrestadas(personaje, b ? { de: { id: destino.id, nombre: b.nombre }, artes: paqueteArtesPrestadas(b) } : null);
+        prestamoArtes = { clave, pedido: Date.now(), de: destino, artes: null };
+        return;
+    }
+    if (prestamoArtes?.clave === clave) {
+        setArtesPrestadas(personaje, prestamoArtes.artes ? { de: prestamoArtes.de, artes: prestamoArtes.artes } : null);
+        return;
+    }
+    setArtesPrestadas(personaje, null);
+    prestamoArtes = { clave, pedido: Date.now(), de: destino, artes: null };
+    emitirPrivado("pedirArtes", { para: instanciaB, id: destino.id }).catch(() => { prestamoArtes = null; });
+}
+
+/* B: le piden sus artes. Responde con las equipadas de su personaje y se apunta quién las pide para reenviarlas */
+registrarManejador("pedirArtes", (evento) => {
+    const yo = String(evento.datos?.para ?? "");
+    const pj = leerPersonajeDeInstancia(yo);
+    if (!pj || pj.esNpc || (evento.datos?.id && evento.datos.id !== pj.idPersonaje)) return;
+    const artes = paqueteArtesPrestadas(pj);
+    pidenMisArtes.set(evento.instancia, { yo, enviado: JSON.stringify(artes) });
+    emitirPrivado("artesCompartidas", { para: evento.instancia, de: { id: pj.idPersonaje, nombre: pj.nombre }, artes },
+        { instancia: yo, personaje: pj.nombre }).catch(() => pidenMisArtes.delete(evento.instancia));
+});
+
+/* A: llegan las artes de B (validadas al ponerlas con cargarArte) */
+registrarManejador("artesCompartidas", (evento) => {
+    const de = evento.datos?.de;
+    if (!prestamoArtes || typeof de?.id !== "string" || de.id !== prestamoArtes.de?.id) return;
+    const artes = (Array.isArray(evento.datos?.artes) ? evento.datos.artes : []).slice(0, 40);
+    prestamoArtes.artes = artes;
+    prestamoArtes.de = { id: de.id, nombre: String(de.nombre ?? "").slice(0, 60) };
+    actualizarTodo();
+});
+
+/* B: si cambian las artes equipadas de su personaje, las reenvía (con espera) a quien las copia y sigue en la sala */
+function reenviarArtesPrestadas() {
+    if (lectura || !pidenMisArtes.size) return;
+    clearTimeout(temporizadorArtesPrestadas);
+    temporizadorArtesPrestadas = setTimeout(() => {
+        const enSala = new Set(getTodosPersonajesSala().map(p => p.instancia));
+        for (const [instanciaA, entrada] of pidenMisArtes) {
+            if (!enSala.has(instanciaA)) {
+                pidenMisArtes.delete(instanciaA);
+                continue;
+            }
+            const pj = leerPersonajeDeInstancia(entrada.yo);
+            if (!pj) continue;
+            const artes = paqueteArtesPrestadas(pj);
+            const json = JSON.stringify(artes);
+            if (json === entrada.enviado) continue;
+            entrada.enviado = json;
+            emitirPrivado("artesCompartidas", { para: instanciaA, de: { id: pj.idPersonaje, nombre: pj.nombre }, artes },
+                { instancia: entrada.yo, personaje: pj.nombre }).catch(() => { entrada.enviado = null; });
+        }
+    }, MS_REENVIAR_ARTES);
+}
 
 /* Recompensas del máster (interfazRecompensas.js) ________________________________
  * Se aplican al personaje de esa instancia: EXP (puede subir de nivel), Cor, desbloqueos de arte (desbloqueosArteExtra)
@@ -1051,6 +1221,8 @@ registrarManejador("recompensa", (evento) => {
     if (MODO_MASTER && soyMasterDeSala()) return;
     const destinatarios = (Array.isArray(evento.datos?.destinatarios) ? evento.datos.destinatarios : []).slice(0, 50).map(String);
     destinatarios.filter(esDeEstaPestana).forEach(instancia => aplicarRecompensa(instancia, evento.datos));
+    // EXP compartida: solo la EXP, a quien no era destinatario
+    aplicarExpCompartida((evento.datos?.compartida ?? []).filter(e => !destinatarios.includes(String(e?.instancia))), "recompensa del máster");
 });
 
 /* Ventana de botín (#modalBotin) ______________________________________________
@@ -2331,6 +2503,8 @@ const GRUPOS_ATRIBUTOS = [
     ["Resistencias", ELEMENTOS.map(elemento => [`res_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()}`]), PLEGADO],
     // En %, después de la fija o de la armadura (PJ.getResistenciaPct, aplicarDanno)
     ["Resistencias en %", ATRIBUTOS_RESISTENCIA_PCT, PLEGADO],
+    // Multiplicador del daño de la explosión de la hemorragia (se suma a ×1, PJ.getVulnerabilidadHemorragia)
+    ["Debilidades", [["deb_hemorragia", "Vulnerabilidad a la hemorragia (±×)"]], PLEGADO],
     ...GRUPOS_VENTAJA
 ];
 
@@ -2348,13 +2522,33 @@ const GRUPOS_ATRIBUTOS_NPC = [
     ["Resistencias", ELEMENTOS.map(elemento => [`res_${elemento}`, `Resistencia a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()}`]), PLEGADO],
     ["Resistencias en %", ATRIBUTOS_RESISTENCIA_PCT, PLEGADO],
     // Multiplicadores del daño de cada elemento (se suman a los de la armadura, PJ.getDebilidad)
-    ["Debilidades", ELEMENTOS.map(elemento => [`deb_${elemento}`, `Debilidad a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()} (×)`]), PLEGADO],
+    ["Debilidades", [...ELEMENTOS.map(elemento => [`deb_${elemento}`, `Debilidad a ${TIPOS_DANNO[elemento].etiqueta.toLowerCase()} (×)`]),
+        ["deb_hemorragia", "Vulnerabilidad a la hemorragia (±×)"]], PLEGADO],
     ...GRUPOS_VENTAJA_NPC
 ];
 const gruposAtributos = () => personaje.esNpc ? GRUPOS_ATRIBUTOS_NPC : GRUPOS_ATRIBUTOS;
 
-function opcionesAtributo(seleccionado) {
-    const grupos = gruposAtributos();
+/* Compañeros de grupo a los que se puede compartir EXP o artes (onírica): [{ id, nombre }], sin mascotas ni pesadillas.
+   El id (idPersonaje) sale de la lista de la sala (ya en memoria) o, en los del máster, de su instancia "m-<id>" */
+function companerosCompartir() {
+    const sala = getTodosPersonajesSala();
+    return (getGrupoSala()?.miembros ?? [])
+        .filter(m => !m.mascota && !m.pesadilla)
+        .map(m => ({ id: sala.find(p => p.instancia === m.instancia)?.id ?? (m.instancia?.startsWith("m-") ? m.instancia.slice(2) : null), nombre: m.nombre || "Sin nombre" }))
+        .filter(c => c.id && c.id !== duenoActual().idPersonaje);
+}
+
+/* Desplegable del compañero de un modificador de compartir: los del grupo y, si no está, el ya elegido */
+function opcionesCompartir(con) {
+    const lista = companerosCompartir();
+    if (con?.id && !lista.some(c => c.id === con.id)) lista.unshift({ id: con.id, nombre: `${con.nombre || "Sin nombre"} (fuera del grupo)` });
+    return `<option value="">${lista.length ? "Elige un compañero" : "Sin compañeros de grupo"}</option>`
+        + lista.map(c => `<option value="${escaparHtml(c.id)}" ${c.id === con?.id ? "selected" : ""}>${escaparHtml(c.nombre)}</option>`).join("");
+}
+
+function opcionesAtributo(seleccionado, { compartir = false } = {}) {
+    // Compartir EXP y artes solo se ponen en una onírica (artes.js)
+    const grupos = compartir ? [...gruposAtributos(), ["Compartir", Object.entries(MODIFICADORES_COMPARTIR)]] : gruposAtributos();
     const conocido = grupos.some(([, atributos]) => atributos.some(([valor]) => valor === seleccionado));
     // Un atributo que ya no está en la lista (fichas antiguas) se conserva para no perderlo
     const desconocido = !conocido ? `<option selected value="${seleccionado ?? ""}">(${seleccionado || "sin atributo"})</option>` : "";
@@ -3258,8 +3452,12 @@ function ajustarManosNpc() {
 const TEXTO_ELEMENTAL = {
     resistencias: (etiqueta) => `Resistencia a ${etiqueta}`,
     dannoElemental: (etiqueta) => `Daño de ${etiqueta}`,
-    debilidades: (etiqueta) => `Debilidad a ${etiqueta} (multiplicador, 0 = ninguna)`
+    debilidades: (etiqueta, clave) => clave === "hemorragia"
+        ? "Vulnerabilidad a la hemorragia (se suma a ×1: 0,5 = ×1,5; −0,5 = ×0,5)"
+        : `Debilidad a ${etiqueta} (multiplicador, 0 = ninguna)`
 };
+/* Claves de cada campo: las debilidades incluyen la hemorragia */
+const clavesElementales = (campo) => (campo === "debilidades" ? DEBILIDADES : ELEMENTOS);
 /* Las debilidades son multiplicadores con decimales; el resto, enteros */
 const cargarElementales = (campo, valores) => (campo === "debilidades" ? cargarDebilidades(valores) : cargarValoresElementales(valores));
 
@@ -3272,17 +3470,18 @@ const FORMULARIO_ELEMENTAL = {
 
 function campoElemental(campo, elemento, atributosInput = "") {
     const info = TIPOS_DANNO[elemento];
-    const nombre = TEXTO_ELEMENTAL[campo](info.etiqueta.toLowerCase());
+    const nombre = TEXTO_ELEMENTAL[campo](info.etiqueta.toLowerCase(), elemento);
+    const minimo = campo === "debilidades" ? MIN_DEBILIDAD[elemento] ?? 0 : 0;
     return `<label class="campo-elemental" title="${nombre}" style="${estiloColor(info)}">
         <span class="icono-elemental">${iconoSao(info.icono)}</span>
-        <input type="number" class="sin-paso" min="0" value="0" data-elemento="${elemento}" aria-label="${nombre}" ${campo === "debilidades" ? 'step="0.25" data-decimal' : ""} ${atributosInput}>
+        <input type="number" class="sin-paso" min="${minimo}" value="0" data-elemento="${elemento}" aria-label="${nombre}" ${campo === "debilidades" ? 'step="0.25" data-decimal' : ""} ${atributosInput}>
     </label>`;
 }
 
 /* El icono se colorea en cuanto el valor pasa de 0 */
 function marcarElementalesActivos(contenedor) {
     contenedor.querySelectorAll("input[data-elemento]").forEach(input => {
-        input.closest(".campo-elemental").classList.toggle("activa", (Number(input.value) || 0) > 0);
+        input.closest(".campo-elemental").classList.toggle("activa", (Number(input.value) || 0) !== 0);
     });
 }
 
@@ -3301,7 +3500,7 @@ function inicializarBloquesElementales() {
     document.querySelectorAll(".equipamiento .bloque-elemental").forEach(bloque => {
         const campo = bloque.dataset.elemental;
         const valores = bloque.querySelector(".valores-elementales");
-        valores.innerHTML = ELEMENTOS.map(elemento => campoElemental(campo, elemento, MODO_MASTER ? "" : "readonly")).join("");
+        valores.innerHTML = clavesElementales(campo).map(elemento => campoElemental(campo, elemento, MODO_MASTER ? "" : "readonly")).join("");
         valores.addEventListener("input", (e) => {
             const elemento = e.target.dataset.elemento;
             const item = equipoDeBloque(bloque);
@@ -3314,7 +3513,7 @@ function inicializarBloquesElementales() {
 
     for (const [campo, { contenedor, prefijo }] of Object.entries(FORMULARIO_ELEMENTAL)) {
         const elemento = document.getElementById(contenedor);
-        elemento.innerHTML = ELEMENTOS.map(e => campoElemental(campo, e, `id="${prefijo}${e}"`)).join("");
+        elemento.innerHTML = clavesElementales(campo).map(e => campoElemental(campo, e, `id="${prefijo}${e}"`)).join("");
         elemento.addEventListener("input", () => marcarElementalesActivos(elemento));
     }
 }
@@ -3329,8 +3528,8 @@ function actualizarBloquesElementales() {
             const valor = Number(item?.[campo]?.[input.dataset.elemento]) || 0;
             if (document.activeElement !== input) input.value = valor;
             const campoEl = input.closest(".campo-elemental");
-            campoEl.classList.toggle("activa", valor > 0);
-            campoEl.hidden = !(MODO_MASTER || valor > 0);
+            campoEl.classList.toggle("activa", valor !== 0);
+            campoEl.hidden = !(MODO_MASTER || valor !== 0);
             if (!campoEl.hidden) visibles++;
         });
         bloque.hidden = !tarjetaUsaElemental(item, campo) || visibles === 0;
@@ -3340,16 +3539,17 @@ function actualizarBloquesElementales() {
 /* Formulario de objetos: rellenar, leer y reiniciar los valores elementales */
 function rellenarElementalesFormulario(campo, valores) {
     const { contenedor, acordeon, prefijo } = FORMULARIO_ELEMENTAL[campo];
-    ELEMENTOS.forEach(elemento => { document.getElementById(prefijo + elemento).value = valores?.[elemento] || 0; });
+    const claves = clavesElementales(campo);
+    claves.forEach(elemento => { document.getElementById(prefijo + elemento).value = valores?.[elemento] || 0; });
     // El acordeón se abre solo si el objeto ya tiene alguno
-    document.getElementById(acordeon).open = ELEMENTOS.some(elemento => valores?.[elemento] > 0);
+    document.getElementById(acordeon).open = claves.some(elemento => Number(valores?.[elemento]) !== 0 && valores?.[elemento] != null);
     marcarElementalesActivos(document.getElementById(contenedor));
 }
 
 function leerElementalesFormulario(campo) {
     const { prefijo } = FORMULARIO_ELEMENTAL[campo];
     return cargarElementales(campo, Object.fromEntries(
-        ELEMENTOS.map(elemento => [elemento, document.getElementById(prefijo + elemento).value])));
+        clavesElementales(campo).map(elemento => [elemento, document.getElementById(prefijo + elemento).value])));
 }
 
 /* Estados al acertar (estadosAlAcertar.js) en los formularios de objetos y de artes: un acordeón con una fila por
@@ -3387,8 +3587,10 @@ function crearEditorEstadosAlAcertar(acordeon, opcionesIniciales = {}) {
                     ${config.cura ? `<span class="fichas-modo-estado" role="radiogroup" aria-label="Provoca o cura">
                         ${radio(0, "Provoca", !cura, "El objeto provoca el estado")}${radio(1, "Cura", cura, "El objeto quita el estado")}</span>` : ""}
                     <select data-campo="clave" aria-label="Estado">${opciones(estado.clave, cura)}</select>
-                    <label title="${conValor ? escaparHtml(ESTADOS_INFO[estado.clave].unidad) : cura ? "Cura el estado" : "Este estado no tiene potencia"}">Potencia
+                    <label title="${conValor ? escaparHtml(ESTADOS_INFO[estado.clave].unidad) : cura ? "Cura el estado" : "Este estado no tiene potencia"}">${estado.clave === "hemorragia" && !cura ? "Acumula" : "Potencia"}
                         <input type="number" data-campo="valor" min="1" value="${estado.valor}" ${conValor ? "" : "disabled"}></label>
+                    ${estado.clave === "hemorragia" && !cura ? `<label title="Al explotar quita el 30 % de los PV máximos más un 10 % por punto (como mucho el 80 %)">Potencia
+                        <input type="number" data-campo="potencia" min="0" max="${MAX_POTENCIA_HEMORRAGIA}" value="${estado.potencia || 0}"></label>` : ""}
                     ${config.turnos ? `<label>Turnos <input type="number" data-campo="turnos" min="1" value="${permanente ? 3 : estado.turnos}" ${permanente || cura ? "disabled" : ""}></label>
                     ${config.permanente ? `<label><input type="checkbox" data-campo="permanente" ${permanente ? "checked" : ""} ${cura ? "disabled" : ""}> Permanente</label>` : ""}` : ""}
                     ${config.probabilidad ? `<label title="Probabilidad de que se aplique al acertar">% <input type="number" data-campo="probabilidad" data-incremento="5" min="1" max="100" value="${estado.probabilidad}"></label>` : ""}
@@ -3437,9 +3639,10 @@ function crearEditorEstadosAlAcertar(acordeon, opcionesIniciales = {}) {
             config = siguiente;
             pintar();
         },
-        leer: () => estados.map(({ clave, valor, turnos, probabilidad, quitar }) => {
+        leer: () => estados.map(({ clave, valor, turnos, probabilidad, quitar, potencia }) => {
             const curar = config.cura && quitar;
             const estado = { clave, valor: curar ? 0 : valor, turnos: !config.turnos || curar ? TURNOS_PERMANENTE : turnos };
+            if (!curar && clave === "hemorragia" && potencia > 0) estado.potencia = potencia;
             if (config.probabilidad) estado.probabilidad = probabilidad;
             if (config.cura) estado.quitar = curar;
             return estado;
@@ -5360,6 +5563,10 @@ function inicializarEstados() {
         if (e.target.classList.contains("valorEstado")) {
             borrador.valor = Math.max(0, parseInt(e.target.value) || 0);
         }
+        if (e.target.classList.contains("potenciaEstado")) {
+            const potencia = potenciaHemorragia(e.target.value);
+            if (potencia > 0) borrador.potencia = potencia; else delete borrador.potencia;
+        }
         if (e.target.classList.contains("turnosEstado")) {
             // 0 = último turno (termina al iniciar el siguiente)
             const turnos = parseInt(e.target.value);
@@ -5390,7 +5597,10 @@ function inicializarEstados() {
             fila.open = false;
             if (borrador) {
                 const anterior = personaje.estados[clave];
-                if (nuevo) activarEstado(personaje, clave, borrador.valor, borrador.turnos);
+                if (nuevo) {
+                    activarEstado(personaje, clave, borrador.valor, borrador.turnos);
+                    if (borrador.potencia > 0) personaje.estados[clave].potencia = borrador.potencia;
+                }
                 else {
                     // Si cambian los turnos, esa es la nueva duración completa (turnos gastados en gris)
                     if (borrador.turnos !== anterior.turnos) {
@@ -5443,6 +5653,8 @@ function pintarCamposEstado(fila, datos) {
     const inputValor = fila.querySelector(".valorEstado");
     const inputTurnos = fila.querySelector(".turnosEstado");
     if (inputValor && document.activeElement !== inputValor) inputValor.value = datos.valor;
+    const inputPotencia = fila.querySelector(".potenciaEstado");
+    if (inputPotencia && document.activeElement !== inputPotencia) inputPotencia.value = potenciaHemorragia(datos.potencia);
     if (document.activeElement !== inputTurnos) inputTurnos.value = permanente ? "" : datos.turnos;
     inputTurnos.disabled = permanente;
     fila.querySelector(".checkPermanenteEstado").checked = permanente;
@@ -5466,10 +5678,8 @@ function pistaEstado(clave) {
         case "deslumbrado": return `Percepción efectiva: ${personaje.getGenerico("percepcion")}`;
         case "congelacion": return `Aguante ${aguante}: −1 acción desde ${2 * aguante}, −2 desde ${3 * aguante}, PA desde ${4 * aguante}`;
         case "hemorragia": {
-            const sangrado = dannoHemorragia(valor, aguante);
-            return sangrado > 0
-                ? `Aguante ${aguante}: −${sangrado} PV por turno`
-                : `Sin efecto hasta llegar al Aguante (${aguante})`;
+            const potencia = potenciaHemorragia(personaje.estados.hemorragia?.potencia);
+            return `Explota al llegar al Aguante (${aguante}): −${dannoExplosionHemorragia(personaje, potencia)} PV (${porcentajeHemorragia(potencia)} %)`;
         }
         case "oscuridad": return `PV máximos: ${personaje.vidaMax}`;
         default: return "";
@@ -5497,7 +5707,12 @@ function actualizarEstados() {
     // campos. Solo se regeneran si cambia qué estados están activos, para no perder el foco (se conservan las abiertas).
     // El estado nuevo (estadoNuevo, aún sin aplicar) sale también, con su borrador
     if (estadoNuevo && (estaActivo(personaje, estadoNuevo) || !borradoresEstado[estadoNuevo])) estadoNuevo = null;
-    const activos = Object.keys(ESTADOS_INFO).filter(clave => estaActivo(personaje, clave) || clave === estadoNuevo);
+    // La hemorragia que acaba de explotar sigue a la vista mientras dura la animación (aunque haya vuelto a 0)
+    const explosion = lectura ? null : tomarExplosionesHemorragia(personaje);
+    if (explosion) animacionHemorragia = { ...explosion, hasta: Date.now() + MS_EXPLOSION_HEMORRAGIA };
+    const animandoHemorragia = animacionHemorragia && Date.now() < animacionHemorragia.hasta;
+    const activos = Object.keys(ESTADOS_INFO).filter(clave => estaActivo(personaje, clave) || clave === estadoNuevo
+        || (clave === "hemorragia" && animandoHemorragia));
     const claves = activos.join(",") + (estadoNuevo ? `|nuevo:${estadoNuevo}` : "") + (personaje.esNpc ? "|npc" : "");
     if (listaEstadosActivos.dataset.claves !== claves) {
         listaEstadosActivos.dataset.claves = claves;
@@ -5510,12 +5725,14 @@ function actualizarEstados() {
             <details class="fila-estado icono-activo${nuevo ? " nuevo" : ""}" data-estado="${clave}" style="${estiloColor(info)}" title="${info.descripcion}">
                 <summary>
                     <span class="fila-icono">${iconoSao(info.icono)}</span>
-                    <span class="estado-titulo"><span class="nombre-estado">${info.etiqueta}</span><span class="segmentos-estado"></span></span>
+                    <span class="estado-titulo"><span class="nombre-estado">${info.etiqueta}</span>${CON_UMBRAL.includes(clave)
+                        ? `<span class="umbral-estado"><span class="pista-umbral"><span class="rastro"></span><span class="relleno"></span></span></span>` : ""}<span class="segmentos-estado"></span></span>
                     ${unidad ? `<span class="valor-estado"><b></b><small>${unidad}</small></span>` : ""}
                 </summary>
                 <div class="estado-cuerpo">
                     <div class="estado-campos">
                         ${unidad ? `<label class="campo-estado">Valor <input type="number" min="0" class="valorEstado" aria-label="${unidad}"></label>` : ""}
+                        ${info.potencia ? `<label class="campo-estado" title="Al explotar: 30 % de los PV máximos + 10 % por punto (máx. 80 %)">Potencia <input type="number" min="0" max="${MAX_POTENCIA_HEMORRAGIA}" class="potenciaEstado"></label>` : ""}
                         <label class="campo-estado">Turnos <input type="number" min="0" class="turnosEstado"></label>
                     </div>
                     <div class="estado-campos">
@@ -5562,7 +5779,7 @@ function actualizarEstados() {
 
         // Cerrada: el valor y los turnos como segmentos (llenos = los que quedan) o un texto si no tiene turnos
         const valor = fila.querySelector(".valor-estado b");
-        if (valor) valor.textContent = estado.valor;
+        if (valor) valor.textContent = estado.valor + (clave === "hemorragia" && estado.potencia > 0 ? ` · p${estado.potencia}` : "");
         const hastaDescansar = deComida || estado.descansoCorto;
         let segmentos;
         if (permanente) segmentos = `<span class="txt">${hastaDescansar ? "Hasta el descanso corto" : "Permanente"}</span>`;
@@ -5577,7 +5794,123 @@ function actualizarEstados() {
         }
         const contenedor = fila.querySelector(".segmentos-estado");
         if (contenedor.innerHTML !== segmentos) contenedor.innerHTML = segmentos;
+        pintarUmbralEstado(fila, clave, estado);
     });
+    if (explosion) animarExplosionHemorragia(explosion);
+}
+
+/* Barra de umbral de los estados (variante A de la demo): sube con el valor hasta lo que hace saltar el efecto, del
+   color del estado, y late llena. Dos capas: al subir el rastro (suave) salta y el relleno lo alcanza; al bajar, el
+   relleno baja y el rastro se queda un momento detrás. La hemorragia explota al llenarse (animarExplosionHemorragia) */
+const CON_UMBRAL = ["hemorragia", "quemadura", "congelacion", "electrocutado", "deslumbrado"];
+const MS_EXPLOSION_HEMORRAGIA = 1400;
+let animacionHemorragia = null; // { veces, danno, hasta }
+
+/* Valor de algo calculado sin el estado (para saber cuánto le falta al estado para hacer saltar su efecto) */
+function sinEstado(clave, calcular) {
+    const estado = personaje.estados[clave];
+    if (!estado) return calcular();
+    const valor = estado.valor;
+    estado.valor = 0;
+    try { return calcular(); } finally { estado.valor = valor; }
+}
+
+/* { umbral, marcas, texto }: lo que tiene que llenar el valor del estado para hacer saltar su efecto */
+function umbralEstado(clave, valor) {
+    const npc = personaje.esNpc;
+    switch (clave) {
+        case "hemorragia": return { umbral: Math.max(1, Number(personaje.aguante) || 0), texto: "Aguante: explota" };
+        case "quemadura": return npc
+            ? { umbral: Math.max(0, aciertoMaximo(personaje)), texto: "Acierto de su mejor arma: desde ahí quita PV" }
+            : { umbral: Math.max(0, sinEstado(clave, () => personaje.getGenerico("combate"))), texto: "Combate: desde 0 quita PV cada turno" };
+        case "congelacion": {
+            const aguante = Math.max(0, Number(personaje.aguante) || 0);
+            return { umbral: 4 * aguante, marcas: [2 * aguante, 3 * aguante], texto: "4 × Aguante: quita PA (marcas: −1 y −2 acciones)" };
+        }
+        case "electrocutado": {
+            if (!npc) return { umbral: Math.max(0, sinEstado(clave, () => personaje.getGenerico("atletismo"))), texto: "Atletismo: a 0 paraliza" };
+            const sinElectricidad = Math.max(DEFENSA_MINIMA_NPC, (Number(personaje.npc?.defensa) || 0) + personaje.getModificador("defensa") + valor + personaje.getDefensaEscudos());
+            return { umbral: Math.max(0, sinElectricidad - defensaParalisisNpc(personaje)), texto: "Defensa: al mínimo paraliza" };
+        }
+        case "deslumbrado": return npc
+            ? { umbral: Math.max(0, (Number(personaje.percepcionPasiva) || 0) + valor), texto: "Percepción pasiva: a 0 ciega" }
+            : { umbral: Math.max(0, sinEstado(clave, () => personaje.getGenerico("percepcion"))), texto: "Percepción: a 0 ciega" };
+        default: return null;
+    }
+}
+
+function pintarUmbralEstado(fila, clave, estado) {
+    const barra = fila.querySelector(".umbral-estado");
+    if (!barra || barra.classList.contains("explotando")) return;
+    const valor = Math.max(0, Number(estado.valor) || 0);
+    const datos = umbralEstado(clave, valor);
+    if (!datos) return;
+    // Sin umbral (p. ej. Combate ya a 0): llena
+    const pct = datos.umbral > 0 ? Math.min(100, (valor / datos.umbral) * 100) : (valor > 0 ? 100 : 0);
+    ponerBarraUmbral(barra, pct);
+    barra.classList.toggle("lleno", pct >= 100);
+    barra.title = `${valor} / ${datos.umbral} (${datos.texto})`;
+    const pista = barra.querySelector(".pista-umbral");
+    const marcas = (datos.marcas ?? []).filter(m => datos.umbral > 0 && m < datos.umbral)
+        .map(m => `<span class="marca" style="left:${(m / datos.umbral) * 100}%"></span>`).join("");
+    pista.querySelectorAll(".marca").forEach(m => m.remove());
+    if (marcas) pista.insertAdjacentHTML("beforeend", marcas);
+}
+
+/* Mueve las dos capas: la primera vez sin animar (la pastilla acaba de aparecer) */
+function ponerBarraUmbral(barra, pct) {
+    const antes = barra.dataset.pct === undefined ? null : Number(barra.dataset.pct);
+    if (antes === pct) return;
+    barra.classList.toggle("sube", antes !== null && pct > antes);
+    barra.classList.toggle("baja", antes !== null && pct < antes);
+    barra.dataset.pct = pct;
+    barra.querySelector(".relleno").style.setProperty("--pct", `${pct}%`);
+    barra.querySelector(".rastro").style.setProperty("--pct", `${pct}%`);
+}
+
+/* Explosión de la hemorragia: la barra se llena, la pastilla tiembla, destella, saltan gotas y sube el daño; después
+   baja a lo que sobra */
+function animarExplosionHemorragia({ danno }) {
+    const fila = listaEstadosActivos.querySelector('.fila-estado[data-estado="hemorragia"]');
+    const barra = fila?.querySelector(".umbral-estado");
+    if (!fila || !barra) return;
+    barra.classList.add("explotando");
+    ponerBarraUmbral(barra, 100);
+    setTimeout(() => {
+        fila.classList.remove("explota");
+        void fila.offsetWidth; // reinicia la animación
+        fila.classList.add("explota");
+        const pista = barra.querySelector(".pista-umbral").getBoundingClientRect();
+        const base = fila.getBoundingClientRect();
+        const capa = document.createElement("span");
+        capa.className = "gotas-hemorragia";
+        for (let i = 0; i < 12; i++) {
+            const gota = document.createElement("span");
+            gota.className = "gota-hemorragia";
+            gota.style.setProperty("--x", `${pista.left - base.left + Math.random() * pista.width}px`);
+            gota.style.setProperty("--y", `${pista.top - base.top}px`);
+            gota.style.setProperty("--dx", `${Math.random() * 60 - 30}px`);
+            gota.style.setProperty("--dy", `${-12 - Math.random() * 28}px`);
+            gota.style.setProperty("--retraso", `${Math.random() * 0.12}s`);
+            capa.appendChild(gota);
+        }
+        fila.appendChild(capa);
+        const flotante = document.createElement("span");
+        flotante.className = "danno-flotante-estado";
+        flotante.textContent = `−${danno} PV`;
+        (fila.querySelector(".valor-estado") ?? fila.querySelector("summary")).appendChild(flotante);
+        setTimeout(() => {
+            barra.classList.remove("explotando");
+            pintarUmbralEstado(fila, "hemorragia", personaje.estados.hemorragia ?? { valor: 0 });
+        }, 520);
+        setTimeout(() => {
+            capa.remove();
+            flotante.remove();
+            fila.classList.remove("explota");
+            // Si ya no queda hemorragia, la pastilla desaparece al terminar
+            if (!estaActivo(personaje, "hemorragia")) actualizarEstados();
+        }, MS_EXPLOSION_HEMORRAGIA);
+    }, 600);
 }
 
 /* Ventana de daño ___________________________________________________________ */
@@ -6485,6 +6818,7 @@ function inicializarMenuInventario() {
 const listaArtesEquipadasEl = document.getElementById("listaArtesEquipadas");
 const listaArtesSinEquiparEl = document.getElementById("listaArtesSinEquipar");
 const listaOniricasEl = document.getElementById("listaOniricas");
+const listaArtesPrestadasEl = document.getElementById("listaArtesPrestadas");
 
 function inicializarArtes() {
     const ventanas = { equipadas: "modalArtesEquipadas", sinEquipar: "modalArtesSinEquipar" };
@@ -6506,7 +6840,7 @@ function inicializarArtes() {
         }
     });
 
-    [listaArtesEquipadasEl, listaArtesSinEquiparEl, listaOniricasEl].forEach(lista => lista.addEventListener("click", alPulsarArte));
+    [listaArtesEquipadasEl, listaArtesSinEquiparEl, listaOniricasEl, listaArtesPrestadasEl].forEach(lista => lista.addEventListener("click", alPulsarArte));
 
     // Ordenar arrastrando. Las tres listas salen de personaje.artes: la posición en pantalla
     // se traduce a la del arte que ocupa ese sitio en su grupo (los huecos libres no cuentan)
@@ -6545,7 +6879,7 @@ function inicializarArtes() {
             mostrarDetalleArte(efecto);
             return;
         }
-        const arte = personaje.artes[Number(tarjeta?.dataset.index)];
+        const arte = tarjeta?.hasAttribute("data-prestada") ? artesPrestadas(personaje)[Number(tarjeta.dataset.index)] : personaje.artes[Number(tarjeta?.dataset.index)];
         // Las inactivas (requisitos sin cumplir) no abren notificación
         if (!arte || motivoInactiva(personaje, arte)) return;
         reproducir("click");
@@ -6561,8 +6895,11 @@ function inicializarArtes() {
 
 async function alPulsarArte(e) {
     const boton = e.target.closest("button[data-accion]");
-    const arte = personaje.artes[Number(boton?.closest(".fila-objeto")?.dataset.index)];
+    const fila = boton?.closest(".fila-objeto");
+    // Las prestadas (compartir artes) solo se usan
+    const arte = fila?.hasAttribute("data-prestada") ? artesPrestadas(personaje)[Number(fila.dataset.index)] : personaje.artes[Number(fila?.dataset.index)];
     if (!boton || boton.disabled || !arte) return;
+    if (arte.prestada && boton.dataset.accion !== "usar") return;
     reproducir("click");
     switch (boton.dataset.accion) {
         case "alCatalogo":
@@ -6696,10 +7033,14 @@ function filaArte(arte, indice, { enCatalogo = false, motivoAnadir = null, autor
     const activa = arte.tipo === "activa";
     const inactiva = arte.equipada && motivoInactiva(personaje, arte);
     const coste = [activa ? `${arte.costePA} PA` : "Pasiva",
-        arte.onirica ? "Onírica" : `${arte.ranuras} ranura${arte.ranuras === 1 ? "" : "s"}`].join(" · ");
+        arte.onirica ? "Onírica" : arte.prestada ? "Sin memoria" : `${arte.ranuras} ranura${arte.ranuras === 1 ? "" : "s"}`].join(" · ");
 
     let botones;
-    if (arte.onirica) {
+    if (arte.prestada) {
+        // Prestada (compartir artes): solo se usa; no se edita, borra ni desequipa
+        const motivoUsar = activa ? motivoNoUsarArte(personaje, arte) : null;
+        botones = activa ? botonObjeto("usar", "usar", motivoUsar || `Usar (${arte.costePA} PA)`, Boolean(motivoUsar)) : "";
+    } else if (arte.onirica) {
         // Onírica: siempre equipada (no se desequipa); se edita, se borra y, si es activa, se usa
         const motivoUsar = activa ? motivoNoUsarArte(personaje, arte) : null;
         botones = botonObjeto("editar", "editar", "Editar")
@@ -6729,13 +7070,13 @@ function filaArte(arte, indice, { enCatalogo = false, motivoAnadir = null, autor
     }
 
     // Modo máster: añadirla al catálogo de la sala (también de la ficha de un jugador en modo lectura)
-    if (MODO_MASTER && !arte.onirica && !enCatalogo) botones = botonAlCatalogo() + botones;
+    if (MODO_MASTER && !arte.onirica && !arte.prestada && !enCatalogo) botones = botonAlCatalogo() + botones;
 
     // Equipada, ocupa tantos huecos como ranuras (grid-row: span N en la lista de equipadas)
-    const huecos = arte.equipada && !arte.onirica && arte.ranuras > 1 ? ` style="--ranuras:${arte.ranuras}"` : "";
+    const huecos = arte.equipada && !arte.onirica && !arte.prestada && arte.ranuras > 1 ? ` style="--ranuras:${arte.ranuras}"` : "";
     const tipoTexto = `${arte.onirica ? "Onírica " : ""}${activa ? "activa" : "pasiva"}`;
     const icono = arte.onirica ? "onirica" : activa ? "arteActiva" : "artePasiva";
-    return `<div class="fila-objeto fila-arte${inactiva ? " inactiva" : ""}" data-index="${indice}"${huecos}>
+    return `<div class="fila-objeto fila-arte${inactiva ? " inactiva" : ""}" data-index="${indice}"${arte.prestada ? " data-prestada" : ""}${huecos}>
         <span class="objeto-icono" title="${tipoTexto[0].toUpperCase() + tipoTexto.slice(1)}">${iconoSao(icono)}</span>
         <div class="objeto-info">
             <div class="objeto-cabecera">
@@ -6775,6 +7116,12 @@ function actualizarArtes() {
     pintarLista(listaArtesEquipadasEl, filasEquipadas.length ? filasEquipadas.join("")
         : personaje.esNpc ? `<p class="lista-vacia">Sin artes. Añádelas del catálogo o créalas con los botones de arriba.</p>`
         : `<p class="lista-vacia">Sin memoria de artes: se consigue a partir del nivel 16.</p>`);
+
+    // Artes de un compañero (compartir artes): no ocupan memoria
+    const prestadas = artesPrestadas(personaje);
+    document.getElementById("bloquePrestadas").hidden = !prestadas.length;
+    document.getElementById("duenoArtesPrestadas").textContent = duenoPrestadas(personaje)?.nombre || "tu compañero";
+    pintarLista(listaArtesPrestadasEl, prestadas.map((arte, i) => filaArte(arte, i)).join(""));
 
     pintarLista(listaArtesSinEquiparEl, sinEquipar.length
         ? sinEquipar.map(({ arte, i }) => filaArte(arte, i)).join("")
@@ -6858,9 +7205,12 @@ const listaArtesPasivasEl = document.getElementById("listaArtesPasivas");
 
 function actualizarArtesPasivas() {
     // Las oníricas solo salen con Underworld
-    const pasivas = personaje.artes
+    const pasivas = [...personaje.artes
         .map((arte, indice) => ({ arte, indice }))
-        .filter(({ arte }) => arte.equipada && arte.tipo === "pasiva" && (!arte.onirica || puedeTenerOniricas(personaje)));
+        .filter(({ arte }) => arte.equipada && arte.tipo === "pasiva" && (!arte.onirica || puedeTenerOniricas(personaje))),
+        // Las de un compañero (compartir artes), con una etiqueta de quién son
+        ...artesPrestadas(personaje).map((arte, indice) => ({ arte, indice })).filter(({ arte }) => arte.tipo === "pasiva")];
+    const dueno = duenoPrestadas(personaje)?.nombre || "tu compañero";
     // Las pasivas del equipo puesto también (siempre activas mientras se lleva)
     const deEquipo = pasivasDeEquipo(personaje);
     const visible = pasivas.length + deEquipo.length > 0;
@@ -6869,7 +7219,7 @@ function actualizarArtesPasivas() {
 
     const chips = (mods) => mods.map(mod => {
         const numero = Number(mod.numero) || 0;
-        return `<span class="chip-mod-pasiva ${numero < 0 ? "negativo" : "positivo"}">${conSigno(numero)} ${escaparHtml(ETIQUETAS_ATRIBUTO[mod.modificado] ?? mod.modificado)}</span>`;
+        return `<span class="chip-mod-pasiva ${numero < 0 ? "negativo" : "positivo"}">${escaparHtml(textoModificador(mod))}</span>`;
     }).join("");
     const htmlEquipo = deEquipo.map(({ ranura, equipo, efecto }) => {
         const indiceEfecto = equipo.efectos.indexOf(efecto);
@@ -6890,14 +7240,15 @@ function actualizarArtesPasivas() {
         const motivo = motivoInactiva(personaje, arte);
         const modificadores = arte.modificadores.map(mod => {
             const numero = Number(mod.numero) || 0;
-            return `<span class="chip-mod-pasiva ${numero < 0 ? "negativo" : "positivo"}">${conSigno(numero)} ${escaparHtml(ETIQUETAS_ATRIBUTO[mod.modificado] ?? mod.modificado)}</span>`;
+            return `<span class="chip-mod-pasiva ${numero < 0 ? "negativo" : "positivo"}">${escaparHtml(textoModificador(mod))}</span>`;
         }).join("");
         // Activa: al pulsarla se abre su notificación (mostrarDetalleArte). Inactiva: no se puede pulsar
         const pulsable = motivo ? "" : ` role="button" tabindex="0" title="Ver detalle" aria-label="${escaparHtml(arte.nombre)}: ver detalle"`;
-        return `<div class="arte-pasiva${motivo ? " inactiva" : ""}" data-index="${indice}"${pulsable}>
+        return `<div class="arte-pasiva${motivo ? " inactiva" : ""}" data-index="${indice}"${arte.prestada ? " data-prestada" : ""}${pulsable}>
             <div class="arte-pasiva-cabecera">
                 <span class="arte-pasiva-icono">${iconoSao(arte.onirica ? "onirica" : "artePasiva")}</span>
                 <span class="arte-pasiva-nombre">${escaparHtml(arte.nombre)}</span>
+                ${arte.prestada ? `<span class="arte-pasiva-estado" title="Arte de ${escaparHtml(dueno)} (compartir artes)">De ${escaparHtml(dueno)}</span>` : ""}
                 ${motivo ? `<span class="arte-pasiva-estado" title="${escaparHtml(motivo)}">Inactiva</span>`
                     : arte.onirica ? `<span class="arte-pasiva-estado" title="Habilidad onírica">Onírica</span>` : ""}
             </div>
@@ -7230,8 +7581,10 @@ function inicializarFormularioArte() {
     const pintarMods = () => {
         listaMods.innerHTML = mods.map((mod, i) => `
             <li class="mod-equipo" data-index="${i}">
-                <select class="listValores" aria-label="Atributo">${opcionesAtributo(mod.modificado)}</select>
-                <input type="number" class="cantidadMod" aria-label="Cantidad" value="${mod.numero}">
+                <select class="listValores" aria-label="Atributo">${opcionesAtributo(mod.modificado, { compartir: modoOnirica })}</select>
+                ${esModificadorCompartir(mod.modificado)
+                    ? `<select class="compartirCon" aria-label="Con quién" title="Compañero de grupo">${opcionesCompartir(mod.con)}</select>`
+                    : `<input type="number" class="cantidadMod" aria-label="Cantidad" value="${mod.numero}">`}
                 <button type="button" class="btn-objeto quitar-mod" title="Eliminar modificador" aria-label="Eliminar modificador">${iconoSao("descartar")}</button>
             </li>`).join("");
         pintarResumenesYVista();
@@ -7382,8 +7735,20 @@ function inicializarFormularioArte() {
     listaMods.addEventListener("change", (e) => {
         const mod = mods[Number(e.target.closest(".mod-equipo")?.dataset.index)];
         if (!mod) return;
-        if (e.target.classList.contains("listValores")) mod.modificado = e.target.value;
+        if (e.target.classList.contains("listValores")) {
+            const eraCompartir = esModificadorCompartir(mod.modificado);
+            mod.modificado = e.target.value;
+            // Compartir lleva un compañero en vez de un número: la fila cambia
+            if (esModificadorCompartir(mod.modificado)) Object.assign(mod, { numero: 1, con: mod.con ?? null });
+            else delete mod.con;
+            if (eraCompartir !== esModificadorCompartir(mod.modificado)) pintarMods();
+        }
         if (e.target.classList.contains("cantidadMod")) mod.numero = numeroModificador(mod.modificado, e.target.value);
+        if (e.target.classList.contains("compartirCon")) {
+            const elegido = companerosCompartir().find(c => c.id === e.target.value);
+            mod.con = elegido ? { id: elegido.id, nombre: elegido.nombre } : e.target.value === mod.con?.id ? mod.con : null;
+            pintarResumenesYVista();
+        }
     });
     listaMods.addEventListener("click", (e) => {
         if (!e.target.closest(".quitar-mod")) return;
@@ -8209,8 +8574,16 @@ const ETIQUETAS_ARMADURA = { pesada: "Armadura pesada", media: "Armadura media",
 
 const conSigno = (numero) => `${numero > 0 ? "+" : ""}${numero}`;
 
+/* Un modificador en texto: "+2 Combate"; los de compartir (oníricas), "Compartir experiencia con Asuna" */
+function textoModificador(mod) {
+    if (esModificadorCompartir(mod.modificado)) {
+        return `${MODIFICADORES_COMPARTIR[mod.modificado]} ${mod.con?.id ? `con ${mod.con.nombre || "un compañero"}` : "(sin elegir)"}`;
+    }
+    return `${conSigno(Number(mod.numero) || 0)} ${ETIQUETAS_ATRIBUTO[mod.modificado] ?? mod.modificado}`;
+}
+
 function textoModificadores(mods) {
-    return (mods || []).map(mod => `${conSigno(Number(mod.numero) || 0)} ${ETIQUETAS_ATRIBUTO[mod.modificado] ?? mod.modificado}`).join(", ");
+    return (mods || []).map(textoModificador).join(", ");
 }
 
 /* Tipo "Cinturón" del formulario de objetos: solo visual, se guarda como accesorio con `cinturon` */
@@ -8235,7 +8608,7 @@ function iconoObjeto(objeto) {
 
 /* Valores elementales con valor, p. ej. "+3 fuego, +2 hielo" o "res. fuego 5" */
 function textoElemental(valores, prefijo) {
-    return ELEMENTOS.filter(elemento => valores?.[elemento] > 0)
+    return DEBILIDADES.filter(elemento => Number(valores?.[elemento]) > 0 || (prefijo === "×" && Number(valores?.[elemento]) < 0))
         .map(elemento => {
             const etiqueta = TIPOS_DANNO[elemento].etiqueta.toLowerCase();
             return prefijo === "+" ? `+${valores[elemento]} ${etiqueta}` : `${prefijo}${etiqueta} ${valores[elemento]}`;
@@ -9772,8 +10145,10 @@ function inicializarCrearObjeto() {
     const pintarMods = () => {
         listaMods.innerHTML = mods.map((mod, i) => `
             <li class="mod-equipo" data-index="${i}">
-                <select class="listValores" aria-label="Atributo">${opcionesAtributo(mod.modificado)}</select>
-                <input type="number" class="cantidadMod" aria-label="Cantidad" value="${mod.numero}">
+                <select class="listValores" aria-label="Atributo">${opcionesAtributo(mod.modificado, { compartir: modoOnirica })}</select>
+                ${esModificadorCompartir(mod.modificado)
+                    ? `<select class="compartirCon" aria-label="Con quién" title="Compañero de grupo">${opcionesCompartir(mod.con)}</select>`
+                    : `<input type="number" class="cantidadMod" aria-label="Cantidad" value="${mod.numero}">`}
                 <button type="button" class="btn-objeto quitar-mod" title="Eliminar modificador" aria-label="Eliminar modificador">${iconoSao("descartar")}</button>
             </li>`).join("");
         pintarResumenesYVista();
@@ -10321,6 +10696,7 @@ function inicializarDebug() {
         personaje, ejecutar: () => ejecutarDebug(personaje), crearPersonajePrueba, validarFicha,
         // Rotura de armadura, escudo inhabilitado y Soñar despierto (lista de fallos; vacía si todo va bien)
         comprobarEfectosNuevos,
+        comprobarHemorragia,
         // Resistencias en %, modificadores de ventaja / crítico fácil y artes con dado (listas de fallos)
         comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad,
         // Recibir un golpe como desde un pop-up, p. ej. fichaDebug.recibirGolpe({ total: 5, efecto: { nombre: "X", estados:
@@ -10626,6 +11002,10 @@ document.addEventListener("DOMContentLoaded", () => {
             },
             haySala: () => Boolean(getEstadoOnline().sala),
             aplicarRecompensa,
+            // Compartir EXP: a quién le llega también (los que no son destinatarios) y cuánta, [{ instancia, cantidad }]
+            expCompartida: (destinatarios, exp) => [...expCompartida(new Map(destinatarios.map(i => [i, exp])))]
+                .filter(([instancia]) => !destinatarios.includes(instancia)).map(([instancia, cantidad]) => ({ instancia, cantidad })),
+            aplicarExpCompartida,
             iconoObjeto,
             detalleObjeto: (objeto) => `${TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? ""} · ${detalleObjeto(objeto)}`,
             abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
@@ -10706,7 +11086,12 @@ document.addEventListener("DOMContentLoaded", () => {
         },
         alCambiarArtesSala,
         // Las opciones "Ofrecer a…" del inventario dependen de qué personajes hay en la sala
-        alCambiarPersonajes: () => { actualizarObjetos(); actualizarHudMaster(); },
+        alCambiarPersonajes: () => {
+            actualizarObjetos();
+            actualizarHudMaster();
+            // Compartir artes: tu compañero entra o sale de la sala
+            if (comprobarPrestamoArtes()) actualizarTodo();
+        },
         actualizar: actualizarTodo,
         // El submenú Grupo cambia según estés en un grupo o seas el líder; el turno de tus compañeros
         alCambiarGrupo: () => { menuSocial?.actualizar(); comprobarTurnoGrupo(); },

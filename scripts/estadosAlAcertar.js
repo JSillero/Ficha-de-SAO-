@@ -3,7 +3,7 @@
 // Sin DOM. La tirada se hace al calcular el daño (lado del atacante): los que salen viajan en el efecto
 // del golpe (golpe.efecto.estados) y quien recibe el golpe se los aplica (aplicarEfectoEnObjetivo en objetos.js).
 
-import { ESTADOS_INFO } from "./estados.js";
+import { ESTADOS_INFO, potenciaHemorragia } from "./estados.js";
 import { TURNOS_PERMANENTE } from "./modificador.js";
 
 export const MAX_ESTADOS_AL_ACERTAR = 6;
@@ -18,7 +18,9 @@ export function cargarEstadoAlAcertar(datos) {
         clave: datos.clave,
         valor: Math.max(1, Math.trunc(Number(datos.valor) || info.valorPorDefecto || 1)),
         turnos: Number.isFinite(turnos) && (turnos > 0 || turnos === TURNOS_PERMANENTE) ? turnos : (info.turnos ?? TURNOS_PERMANENTE),
-        probabilidad: Number.isFinite(probabilidad) ? Math.min(100, Math.max(1, probabilidad)) : 100
+        probabilidad: Number.isFinite(probabilidad) ? Math.min(100, Math.max(1, probabilidad)) : 100,
+        // Potencia de la hemorragia (solo se guarda si la tiene)
+        ...(datos.clave === "hemorragia" && potenciaHemorragia(datos.potencia) > 0 ? { potencia: potenciaHemorragia(datos.potencia) } : {})
     };
 }
 
@@ -31,7 +33,8 @@ export function cargarEstadosAlAcertar(lista) {
 export function textoEstadoAlAcertar(estado) {
     const info = ESTADOS_INFO[estado.clave];
     const duracion = estado.turnos === TURNOS_PERMANENTE ? "permanente" : `${estado.turnos} turno${estado.turnos === 1 ? "" : "s"}`;
-    return `${info?.etiqueta ?? estado.clave}${info?.unidad ? ` ${estado.valor}` : ""} · ${duracion}`;
+    const potencia = estado.potencia > 0 ? ` (pot. ${estado.potencia})` : "";
+    return `${info?.etiqueta ?? estado.clave}${info?.unidad ? ` ${estado.valor}` : ""}${potencia} · ${duracion}`;
 }
 
 /** Resumen de una lista para detalles y fichas: "Envenenado 2 · 3 turnos (40 %), Aturdido · permanente" */
@@ -60,7 +63,7 @@ export function anadirEstadosAlGolpe(golpe, lista, nombre = "", azar = Math.rand
         const probabilidad = estado.probabilidad < 100 ? ` (${estado.probabilidad} %)` : "";
         golpe.notas.push(`Al acertar: ${textoEstadoAlAcertar(estado)}${probabilidad}${estado.aplicado ? "" : ": no sale"}`);
     }
-    const aplicados = tirados.filter(estado => estado.aplicado).map(({ clave, valor, turnos }) => ({ clave, valor, turnos }));
+    const aplicados = tirados.filter(estado => estado.aplicado).map(({ clave, valor, turnos, potencia }) => ({ clave, valor, turnos, ...(potencia > 0 ? { potencia } : {}) }));
     if (!aplicados.length) return golpe;
     golpe.efecto ??= { nombre: nombre || "Al acertar", pv: 0, estado: null, elemental: null };
     golpe.efecto.estados = [...(Array.isArray(golpe.efecto.estados) ? golpe.efecto.estados : []), ...aplicados];

@@ -4,7 +4,7 @@
 
 import Modificador, { cargarModificador, TURNOS_PERMANENTE } from "./modificador.js";
 import Equipamiento, { ARMAS, TIPOS_DOS_MANOS, TIPOS_ARMADURA, TIPO_ACCESORIO, TIPO_RELIQUIA, cargarEquipamiento, tipoArmaduraDe } from "./equipamiento.js";
-import { activarEstado, quitarEstado, aplicarDanno, aplicarRotura, ESTADOS_INFO, TIPOS_DANNO, CURAR_NEGATIVOS, curaConTodosLosNegativos, estaActivo, noSeCura } from "./estados.js";
+import { activarEstado, quitarEstado, aplicarDanno, aplicarRotura, sumarEstado, acumularHemorragia, potenciaHemorragia, ESTADOS_ACUMULABLES, ESTADOS_INFO, TIPOS_DANNO, CURAR_NEGATIVOS, curaConTodosLosNegativos, estaActivo, noSeCura } from "./estados.js";
 import { MANOS, gastarVarias, gastarTodas, partesDeMano, parteDeMano, manoVacia, puedeGastar } from "./turno.js";
 import { esZonaSegura, baulAccesible } from "./zonas.js";
 import { cargarEfectos } from "./efectosEquipo.js";
@@ -98,7 +98,9 @@ function cargarEstadoObjeto(datos, tipo = "") {
         valor: Math.max(0, Math.trunc(Number(datos.valor) || 0)),
         turnos: tipo === "comida" ? TURNOS_PERMANENTE
             : Number.isFinite(turnos) ? turnos : (ESTADOS_INFO[datos.clave].turnos ?? TURNOS_PERMANENTE),
-        quitar: tipo !== "arrojadiza" && Boolean(datos.quitar)
+        quitar: tipo !== "arrojadiza" && Boolean(datos.quitar),
+        // Potencia de la hemorragia (solo se guarda si la tiene)
+        ...(datos.clave === "hemorragia" && potenciaHemorragia(datos.potencia) > 0 ? { potencia: potenciaHemorragia(datos.potencia) } : {})
     };
 }
 
@@ -545,12 +547,19 @@ function aplicarEstadoObjeto(pj, estado, origen = null) {
         return [`Cura: ${etiqueta}`];
     }
     if (!(estado.valor > 0)) return [];
+    // Hemorragia: se acumula y explota al llegar al Aguante (sus propios 3 turnos)
+    if (estado.clave === "hemorragia") return acumularHemorragia(pj, estado.valor, estado.potencia ?? 0);
     const deComida = origen === "comida";
     const turnos = deComida ? TURNOS_PERMANENTE : estado.turnos;
-    activarEstado(pj, estado.clave, estado.valor, turnos);
-    if (origen) pj.estados[estado.clave].origen = origen;
-    const duracion = deComida ? "hasta el descanso corto" : turnos === TURNOS_PERMANENTE ? "permanente" : `${turnos} turnos`;
-    return [`${etiqueta} ${estado.valor} (${duracion})`];
+    // Los estados con valor acumulable (quemadura, electrocutado, escarcha, deslumbrado, oscuridad, embriaguez) se
+    // suman al que ya había; el resto sustituye
+    const acumulable = ESTADOS_ACUMULABLES.includes(estado.clave);
+    const total = acumulable ? sumarEstado(pj, estado.clave, estado.valor, turnos) : (activarEstado(pj, estado.clave, estado.valor, turnos), estado.valor);
+    // Sumado a uno que ya había: conserva su origen (sumarEstado copia el anterior)
+    if (origen && (!acumulable || total === estado.valor)) pj.estados[estado.clave].origen = origen;
+    const finales = pj.estados[estado.clave].turnos;
+    const duracion = deComida ? "hasta el descanso corto" : finales === TURNOS_PERMANENTE ? "permanente" : `${finales} turnos`;
+    return [`${etiqueta} ${acumulable && total !== estado.valor ? `+${estado.valor} → ${total}` : estado.valor} (${duracion})`];
 }
 
 /** Las pociones que recuperan PA solo se pueden tomar en zona segura o en la base */
@@ -727,7 +736,7 @@ export function aplicarEfectoEnObjetivo(pj, efecto) {
     const estados = (Array.isArray(efecto.estados) ? efecto.estados : []).slice(0, MAX_ESTADOS_AL_ACERTAR * 2);
     for (const datos of estados) {
         const estado = cargarEstadoAlAcertar(datos);
-        if (estado) resumen.push(...aplicarEstadoObjeto(pj, { clave: estado.clave, valor: estado.valor, turnos: estado.turnos, quitar: false }));
+        if (estado) resumen.push(...aplicarEstadoObjeto(pj, { clave: estado.clave, valor: estado.valor, turnos: estado.turnos, potencia: estado.potencia, quitar: false }));
     }
     const elemental = efecto.elemental;
     if (TIPOS_DANNO[elemental?.tipo] && Number(elemental.cantidad) > 0) {

@@ -41,11 +41,18 @@ export function cargarValoresElementales(datos) {
         [elemento, Math.max(0, Math.floor(Number(datos?.[elemento]) || 0))]));
 }
 
-/** Debilidades elementales (NPC): multiplicador del daño de cada elemento (0 = sin debilidad), con 2 decimales */
+/* Debilidades de la armadura de un NPC: los elementos y la hemorragia (vulnerabilidad, PJ.getVulnerabilidadHemorragia) */
+export const DEBILIDADES = [...ELEMENTOS, "hemorragia"];
+/* La vulnerabilidad a la hemorragia se suma a ×1 y puede ser negativa (resistente), como mucho −1 (×0) */
+export const MIN_DEBILIDAD = { hemorragia: -1 };
+
+/** Debilidades (NPC): multiplicador del daño de cada elemento (0 = sin debilidad) y la vulnerabilidad a la hemorragia
+    (se suma a ×1: 0,5 = ×1,5, −0,5 = ×0,5), con 2 decimales */
 export function cargarDebilidades(datos) {
-    return Object.fromEntries(ELEMENTOS.map(elemento => {
-        const n = Number(String(datos?.[elemento] ?? 0).replace(",", "."));
-        return [elemento, Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0];
+    return Object.fromEntries(DEBILIDADES.map(clave => {
+        const n = Number(String(datos?.[clave] ?? 0).replace(",", "."));
+        const minimo = MIN_DEBILIDAD[clave] ?? 0;
+        return [clave, Number.isFinite(n) && n !== 0 ? Math.max(minimo, Math.round(n * 100) / 100) : 0];
     }));
 }
 
