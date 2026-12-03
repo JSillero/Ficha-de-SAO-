@@ -1399,6 +1399,77 @@
         </div>
     </div>
 
+    <!-- Modo máster: dificultad de una tirada de habilidad (interfazDificultad.js, al pulsar su pop-up). Piso de la sala
+         y escalera de dificultades, verde lo que la tirada iguala o supera. No envía nada -->
+    <div class="modal fade modal-sao ventana-master" id="modalDificultad" tabindex="-1" aria-labelledby="modalDificultadLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalDificultadLabel">Dificultad</h5>
+                </div>
+                <div class="modal-body form-objeto form-sao">
+                    <div class="tirada-dificultad">
+                        <div class="quien">
+                            <div class="nombre" id="quienDificultad"></div>
+                            <div class="detalle" id="detalleDificultad"></div>
+                        </div>
+                        <div class="total"><span id="totalDificultad"></span><small>TOTAL</small></div>
+                    </div>
+                    <div class="ranura">
+                        <span class="ranura-icono" data-icono="mapa"></span>
+                        <label class="ranura-etiqueta" for="pisoDificultad">Piso</label>
+                        <input type="number" id="pisoDificultad" min="1" max="100" value="1">
+                        <span class="texto-rango-piso" id="rangoPisoDificultad"></span>
+                    </div>
+                    <p class="resumen-dificultad" id="resumenDificultad"></p>
+                    <div class="escalera-dificultad">
+                        <div class="marca-dificultad" id="marcaDificultad"><b></b></div>
+                        <div class="barra-dificultad" id="barraDificultad"></div>
+                        <div class="valores-dificultad" id="valoresDificultad"></div>
+                        <p class="leyenda-dificultad" id="leyendaDificultad" role="status"></p>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cerrar" aria-label="Cerrar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modo máster: % de cada habilidad para la dificultad de las tiradas (Opciones → Máster, interfazDificultad.js),
+         con la tabla de ejemplo y el panel de personajes de la sala (aparte, filas niveladas con la tabla) -->
+    <div class="modal fade modal-sao ventana-master" id="modalConfigDificultad" tabindex="-1" aria-labelledby="modalConfigDificultadLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalConfigDificultadLabel">Dificultad de tiradas</h5>
+                    <button type="button" class="btn-cabecera btn-crear-objeto" id="btnPersonajesDificultad" aria-expanded="false" aria-controls="panelPersonajesDificultad">Personajes</button>
+                </div>
+                <div class="modal-body form-objeto form-sao cuerpo-config-dificultad">
+                    <div class="deslizadores-dificultad" id="deslizadoresDificultad"></div>
+                    <div class="piso-config-dificultad">
+                        <div class="ranura">
+                            <span class="ranura-icono" data-icono="mapa"></span>
+                            <label class="ranura-etiqueta" for="pisoEjemploDificultad">Piso de ejemplo</label>
+                            <input type="number" id="pisoEjemploDificultad" min="1" max="100" value="1">
+                            <span class="texto-rango-piso" id="rangoPisoEjemplo"></span>
+                        </div>
+                        <p class="resumen-dificultad" id="resumenConfigDificultad"></p>
+                    </div>
+                    <div class="tabla-config-dificultad" id="tablaConfigDificultad"></div>
+                    <div class="botones-ranura restablecer-dificultad">
+                        <button type="button" class="btn-pastilla-sao" id="btnRestablecerDificultad">Restablecer valores por defecto</button>
+                    </div>
+                    <aside class="panel-protagonistas panel-dificultad" id="panelPersonajesDificultad" hidden aria-label="Personajes de la sala"></aside>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnGuardarDificultad" title="Guardar" aria-label="Guardar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modo máster: un NPC ha llegado a 0 PV (abrirMuerteNpc en interfaz.js). Al aceptar sale de la sesión y se
          borra; se elige quién recibe la EXP (el último atacante, preseleccionado) -->
     <!-- Recargar un arma de fuego (inicializarRecargar en interfaz.js): elegir un material de herrería del inventario y
@@ -2656,6 +2727,13 @@
                 <div class="modal-body form-online form-objeto form-sao" id="cuerpoSala">
                     <div id="salaActual" class="sala-actual" hidden>
                         <p>Estás en <b id="salaActualNombre"></b>. Código para invitar: <code id="salaActualCodigo"></code></p>
+                        <!-- Piso de la sala (salas/{codigo}.piso): lo cambia el máster; los demás lo ven -->
+                        <div class="ranura" id="filaPisoSala">
+                            <span class="ranura-icono" data-icono="mapa"></span>
+                            <label class="ranura-etiqueta" for="pisoSala">Piso</label>
+                            <input type="number" id="pisoSala" min="1" max="100" value="1">
+                            <span class="texto-rango-piso" id="rangoPisoSala"></span>
+                        </div>
                         <div class="fila-online">
                             <button type="button" class="btn-cabecera" id="btnCopiarCodigoSala">Copiar código</button>
                             <button type="button" class="btn-cabecera btn-online-peligro" id="btnSalirSala">Salir de la sala</button>

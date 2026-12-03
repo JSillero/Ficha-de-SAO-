@@ -10,6 +10,7 @@ import { ESTADOS_INFO, estiloColor } from "./estados.js";
 import { reproducir } from "./sonidos.js";
 import { getInstancia, instanciaLista, instanciaDePersonaje, recordarInstanciaPersonaje } from "./instancia.js";
 import { cargarResumenFicha } from "./resumenFicha.js";
+import { textoRangoPiso } from "./pisos.js";
 
 /**
  * @typedef {Object} ContextoOnline
@@ -266,6 +267,8 @@ export async function inicializarOnline(contexto) {
         recibirEvento(evento);
     });
     servicio.alCambiarArtesSala(artes => ctx.alCambiarArtesSala(artes));
+    servicio.alCambiarPiso(() => pintarPisoSala());
+    el("pisoSala").addEventListener("input", alEditarPisoSala);
     servicio.alCambiarPersonajes(lista => {
         ctx.alCambiarPersonajes?.(lista);
         if (el("modalSala").classList.contains("show")) pintarJugadores();
@@ -454,8 +457,41 @@ function pintarSala() {
     if (!sala) return;
     el("salaActualNombre").textContent = sala.nombre;
     el("salaActualCodigo").textContent = sala.codigo;
+    pintarPisoSala();
     if (el("modalSala").classList.contains("show")) pintarJugadores();
 }
+
+/* Piso de la sala: el máster lo cambia con − / + (una escritura tras dejar de pulsar); los demás solo lo ven */
+let temporizadorPisoSala = null;
+function pintarPisoSala() {
+    const { sala, usuario } = servicio.getEstado();
+    if (!sala) return;
+    const input = el("pisoSala");
+    const soyMaster = sala.master === usuario?.uid;
+    input.readOnly = !soyMaster;
+    if (document.activeElement !== input && !temporizadorPisoSala) input.value = servicio.getPisoSala();
+    el("rangoPisoSala").textContent = `Niveles ${textoRangoPiso(Number(input.value) || 1)}`;
+    input.dispatchEvent(new Event("change")); // repinta el − / + (actualizarPaso)
+}
+function alEditarPisoSala() {
+    const input = el("pisoSala");
+    if (input.readOnly || input.value === "") return;
+    const piso = Math.min(100, Math.max(1, Math.trunc(Number(input.value)) || 1));
+    el("rangoPisoSala").textContent = `Niveles ${textoRangoPiso(piso)}`;
+    clearTimeout(temporizadorPisoSala);
+    temporizadorPisoSala = setTimeout(() => {
+        temporizadorPisoSala = null;
+        servicio.cambiarPisoSala(piso).catch(error => {
+            console.warn("No se pudo cambiar el piso de la sala:", error);
+            pintarPisoSala();
+        });
+    }, 700);
+}
+
+/* Piso de la sala para la ventana de dificultad del máster (interfazDificultad.js) */
+export const pisoSala = () => servicio.getPisoSala();
+export const cambiarPisoSala = (piso) => servicio.cambiarPisoSala(piso);
+export const alCambiarPisoSala = (cb) => servicio.alCambiarPiso(cb);
 
 /* Jugadores conectados y sus personajes. Es el único sitio donde sale el nombre de usuario (se lee de la
  * nube solo aquí, al abrir la ventana, y queda en caché). El máster ve también los ocultos y puede ocultar

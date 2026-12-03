@@ -136,7 +136,9 @@ service cloud.firestore {
     function cambioDeMaster() {
       let despues = request.resource.data;
       return resource.data.master == request.auth.uid
-        && despues.diff(resource.data).affectedKeys().hasOnly(['ocultos', 'expulsados', 'personajes', 'registro', 'miembros'])
+        && despues.diff(resource.data).affectedKeys().hasOnly(['ocultos', 'expulsados', 'personajes', 'registro', 'miembros', 'piso'])
+        // Piso de la sala (ventana de dificultad de las tiradas): entero de 1 a 100
+        && (despues.get('piso', 1) is int && despues.get('piso', 1) >= 1 && despues.get('piso', 1) <= 100)
         && despues.miembros.hasAll(resource.data.miembros)
         && despues.get('ocultos', []) is list
         && despues.get('ocultos', []).size() <= 200
@@ -199,7 +201,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.jugador == request.auth.uid
         && d.keys().hasOnly(['jugador', 'master', 'nombre', 'vida', 'pa', 'nivel', 'iniciativa', 'estados', 'turno', 'stats', 'uw', 'notoriedad', 'alerta',
-          'mascotas', 'mascota', 'pendientes', 'statsSinUw', 'statsConUw'])
+          'mascotas', 'mascota', 'pendientes', 'statsSinUw', 'statsConUw', 'hab'])
         // Cristales de mascota del personaje (lista corta) o, en una mascota, sus niveles por revisar; el máster valida al leer
         && (d.get('mascotas', []) is list && d.get('mascotas', []).size() <= 20)
         && d.get('mascota', false) is bool
@@ -222,7 +224,14 @@ service cloud.firestore {
         // Con las habilidades del Underworld rellenadas pero sin habilitar: como serían habilitándolas
         && (d.get('statsConUw', null) == null
           || (d.statsConUw is map && d.statsConUw.keys().hasOnly(['vidaMax', 'nivel', 'defensa', 'defensaEscudo', 'armadura', 'acierto', 'tiradaMedia',
-            'iniciativa', 'danno', 'tiradaSigilo', 'tiradaCarisma', 'vMovimiento', 'dFisico', 'dDistancia', 'dMagico', 'aguante', 'perspicacia', 'percepcionPasiva'])));
+            'iniciativa', 'danno', 'tiradaSigilo', 'tiradaCarisma', 'vMovimiento', 'dFisico', 'dDistancia', 'dMagico', 'aguante', 'perspicacia', 'percepcionPasiva'])))
+        // Habilidades de tirada (ventana de dificultad del máster): valores y ventajas por habilidad; el máster las valida al leer
+        && (d.get('hab', null) == null
+          || (d.hab is map && d.hab.keys().hasOnly(['valores', 'modos', 'sinUw', 'conUw'])
+            && d.hab.valores is map && d.hab.valores.size() <= 10
+            && d.hab.get('modos', {}) is map && d.hab.get('modos', {}).size() <= 10
+            && d.hab.get('sinUw', {}) is map && d.hab.get('sinUw', {}).size() <= 10
+            && d.hab.get('conUw', {}) is map && d.hab.get('conUw', {}).size() <= 10));
     }
 
     // Documento de fichas/{idPersonaje}: la ficha en JSON (como personajes/), del propio jugador

@@ -9,6 +9,7 @@ import { cargarTrueque } from "./trueque.js";
 import { cargarCreacion } from "./creacion.js";
 import { crearNpc, cargarNpc, equiposDePartes, DEFENSA_MINIMA_NPC, defensaParalisisNpc, limpiarPesadilla } from "./npc.js";
 import { guardarFaseActiva, convertirEnJefe } from "./jefes.js";
+import { maxHabilidadNivel } from "./pisos.js";
 import { energiaVacia, cargarEnergiaManos, cargarHechizo, cargarAmbiente, cargarMagiaPendiente } from "./elementosSacro.js";
 
 export { TAMANO_INVENTARIO };
@@ -464,13 +465,7 @@ export default class PJ {
     }
 
     getMaxHabilidad() {
-        let divisionNivel15 = Math.trunc(this.nivel / 15);
-        let residuo = this.nivel % 15;
-        if (residuo >= 10) {
-            return (divisionNivel15 + 1) * 10;
-        } else {
-            return divisionNivel15 * 10 + residuo;
-        }
+        return maxHabilidadNivel(this.nivel);
     }
 
     getMaxCaracteristicas() {

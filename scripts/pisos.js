@@ -46,3 +46,12 @@ export function textoRangoPiso(piso) {
     const { min, max } = rangoPiso(piso);
     return min === max ? String(min) : `${min}-${max}`;
 }
+
+/** Máximo de una habilidad a un nivel (.claude/03-progresion.md §4): sube 1 por nivel hasta la decena y salta a ella
+ *  a partir del resto 10 (nivel 15 → 10, 20 → 20, 38 → 28, 45 → 30). Lo usa PJ.getMaxHabilidad */
+export function maxHabilidadNivel(nivel) {
+    const n = Math.max(0, Math.trunc(Number(nivel)) || 0);
+    const decenas = Math.trunc(n / 15);
+    const resto = n % 15;
+    return resto >= 10 ? (decenas + 1) * 10 : decenas * 10 + resto;
+}

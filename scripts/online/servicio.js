@@ -23,6 +23,9 @@
  *       stats: estadísticas de protagonista (o null, estadisticasProtagonista de resumenFicha.js); uw: habilidades
  *       del Underworld habilitadas (aviso al matar un NPC); statsSinUw (solo con uw y protagonista): las mismas sin
  *       ellas (estadisticasSinUnderworld), para el panel de protagonistas del máster
+ *       hab (todo personaje no NPC; habilidadesTirada de dificultad.js): { valores, modos, sinUw?, conUw? } con la
+ *       habilidad efectiva + característica de cada habilidad de tirada y sus niveles de ventaja, para el panel de
+ *       personajes de la ventana de dificultad del máster
  *       lo escribe cada jugador al cambiar; solo lo escucha el máster (cabecera del modo máster)
  * - salas/{codigo}/fichas/{idPersonaje}: { jugador, master, json, actualizado }
  *       copia de la ficha completa para que el máster la vea en modo lectura. Se escribe al guardar en la nube
@@ -72,7 +75,7 @@ const estado = { usuario: null, sala: null };
 let dejarDeEscuchar = [];
 const oyentes = {
     estado: new Set(), evento: new Set(), artesSala: new Set(), personajes: new Set(), salida: new Set(),
-    grupo: new Set(), salidaGrupo: new Set(), estadosSala: new Set(), jefes: new Set(), npcs: new Set()
+    grupo: new Set(), salidaGrupo: new Set(), estadosSala: new Set(), jefes: new Set(), npcs: new Set(), piso: new Set()
 };
 /* Jefes visibles de la sala (del registro del máster, no ocultos): [{ id, nombre, nivel, barras, estados, neutral }] */
 let jefesSala = [];
@@ -698,6 +701,25 @@ function cargarMascotasEstado(lista) {
     })).filter(m => m.id);
 }
 
+/* Habilidades de tirada de un personaje (habilidadesTirada de dificultad.js), validadas: { valores, modos, sinUw?, conUw? }
+   con un número por habilidad. Aquí no se importa dificultad.js para que este fichero solo dependa de Firebase */
+const CLAVES_HABILIDADES_TIRADA = ["atletismo", "combate", "percepcion", "subterfugio", "comunicacion", "cultura", "profesion"];
+function mapaHabilidades(datos, min, max) {
+    if (!datos || typeof datos !== "object") return null;
+    return Object.fromEntries(CLAVES_HABILIDADES_TIRADA.map(clave => {
+        const n = Math.trunc(Number(datos[clave]));
+        return [clave, Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : 0];
+    }));
+}
+function cargarHabilidades(datos) {
+    const valores = mapaHabilidades(datos?.valores, 0, 300);
+    if (!valores) return null;
+    const sinUw = mapaHabilidades(datos.sinUw, 0, 300);
+    const conUw = mapaHabilidades(datos.conUw, 0, 300);
+    return { valores, modos: mapaHabilidades(datos.modos, -10, 10) ?? mapaHabilidades({}, 0, 0),
+        ...(sinUw ? { sinUw } : {}), ...(conUw ? { conUw } : {}) };
+}
+
 /** La ficha da su vida y PA (fracciones), nivel, iniciativa y estados; en una sala (sin ser el máster) se publican */
 export async function publicarEstadoSala(datos) {
     ultimoEstadoSala = datos;
@@ -723,6 +745,9 @@ export async function publicarEstadoSala(datos) {
         // Con las habilidades del Underworld rellenadas pero sin habilitar: como serían habilitándolas (solo sin uw;
         // las reglas de firestore.rules deben admitir statsConUw)
         ...(datos.uw !== true && cargarEstadisticas(datos.statsConUw) ? { statsConUw: cargarEstadisticas(datos.statsConUw) } : {}),
+        // Habilidades de tirada (todo personaje no NPC): panel de la ventana de dificultad del máster. Las reglas de
+        // firestore.rules deben admitir hab
+        ...(cargarHabilidades(datos.hab) ? { hab: cargarHabilidades(datos.hab) } : {}),
         // Notoriedad (franja de color) y alerta del sistema (contador oculto): solo las lee el máster
         notoriedad: enteroPositivo(datos.notoriedad),
         alerta: enteroPositivo(datos.alerta),
@@ -1127,7 +1152,9 @@ function escucharSala(codigo) {
             return;
         }
         estado.sala = { ...estado.sala, nombre: datos.nombre ?? estado.sala.nombre, ocultos: datos.ocultos ?? [] };
+        const pisoAntes = getPisoSala();
         datosSala = datos;
+        if (getPisoSala() !== pisoAntes) avisar("piso", getPisoSala());
         personajesSala = leerPersonajes(datos);
         avisar("personajes", getPersonajesSala());
         jefesSala = leerJefes(datos);
@@ -1148,6 +1175,7 @@ function escucharSala(codigo) {
                     ...datos, stats: cargarEstadisticas(datos.stats), uw: datos.uw === true,
                     statsSinUw: datos.uw === true ? cargarEstadisticas(datos.statsSinUw) : null,
                     statsConUw: datos.uw !== true ? cargarEstadisticas(datos.statsConUw) : null,
+                    hab: cargarHabilidades(datos.hab),
                     notoriedad: enteroPositivo(datos.notoriedad), alerta: enteroPositivo(datos.alerta),
                     mascotas: cargarMascotasEstado(datos.mascotas), mascota: datos.mascota === true, pendientes: enteroPositivo(datos.pendientes)
                 }];
@@ -1616,6 +1644,20 @@ export async function cambiarOculto(jugador, nombre, ocultar) {
     const clave = claveOculto(jugador, nombre);
     await f.updateDoc(f.doc(db, "salas", estado.sala.codigo), { ocultos: ocultar ? f.arrayUnion(clave) : f.arrayRemove(clave) });
 }
+
+/* Piso de la sala (salas/{codigo}.piso, 1-100): lo pone el máster (ventana de dificultad y ventana de la sala) y lo
+   ven todos. Sin el campo, piso 1. Una escritura al cambiarlo; se lee del documento de la sala, que ya se escucha */
+export function getPisoSala() {
+    const n = Math.trunc(Number(datosSala?.piso));
+    return Number.isFinite(n) && n >= 1 && n <= 100 ? n : 1;
+}
+export async function cambiarPisoSala(piso) {
+    const { db, f } = exigirMaster();
+    const n = Math.min(100, Math.max(1, Math.trunc(Number(piso)) || 1));
+    if (n === getPisoSala()) return;
+    await f.updateDoc(f.doc(db, "salas", estado.sala.codigo), { piso: n });
+}
+export function alCambiarPiso(cb) { oyentes.piso.add(cb); return () => oyentes.piso.delete(cb); }
 
 /** Echa a un jugador: sale de la sala, pero la conserva en "Tus salas" y puede volver a entrar */
 export async function expulsar(jugador) {

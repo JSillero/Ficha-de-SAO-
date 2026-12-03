@@ -65,7 +65,8 @@ import {
     inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, pedirFichaJugador, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
     abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
     guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
-    esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote
+    esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote,
+    pisoSala, cambiarPisoSala, alCambiarPisoSala
 } from "./interfazOnline.js";
 import {
     ZONAS, MOTIVOS_ZONA, cambiarZona, esZonaSegura, baulAccesible, puedeRepartirHabilidades, puedeRecibirDanno,
@@ -76,7 +77,10 @@ import { inicializarMaster, restaurarMaster, guardarActivo as guardarActivoMaste
     proveedorSala as proveedorSalaMaster, alCambiarSala as alCambiarSalaMaster, estaEnTurno as estaEnTurnoMaster,
     alIniciarTurno as alIniciarTurnoMaster, getUltimoTurno as getUltimoTurnoMaster, htmlUnderworldLectura,
     leerPersonaje as leerPersonajeMaster, conPersonaje as conPersonajeMaster, tamanoPaginaCompendio,
-    retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando, candidatosExportarGrupo } from "./interfazMaster.js";
+    retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando, candidatosExportarGrupo,
+    personajesDificultad } from "./interfazMaster.js";
+import { inicializarDificultad, abrirConfigDificultad } from "./interfazDificultad.js";
+import { habilidadesTirada, CARACTERISTICA_HABILIDAD } from "./dificultad.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
 import { pisoDeNivel } from "./pisos.js";
@@ -88,7 +92,7 @@ import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPe
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
 import { reproducir, iniciarBucle, pararBucle, precargarSonidos, estaSilenciado, setSilenciado } from "./sonidos.js";
-import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo } from "./debug.js";
+import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad } from "./debug.js";
 import {
     descargarCatalogo, copiarDelCatalogo, estadoRequisitos, motivoRequisitos, ranurasUsadas, PARTES_USO_ARTE,
     equiparArte, desequiparArte, motivoNoEquiparArte, motivoNoDesequiparArte, usarArte, motivoNoUsarArte, partesDeArte,
@@ -520,6 +524,8 @@ function estadoParaGrupo(pj) {
         statsSinUw: pj.protagonista && !pj.esNpc ? estadisticasSinUnderworld(pj) : null,
         // Y, si las tiene rellenadas sin habilitar, como serían habilitándolas
         statsConUw: pj.protagonista && !pj.esNpc ? estadisticasConUnderworld(pj) : null,
+        // Habilidades de tirada de todo personaje no NPC: panel de personajes de la ventana de dificultad del máster
+        hab: habilidadesTirada(pj),
         // Notoriedad: la franja de color (la ven el grupo y el máster); alerta del sistema: solo el máster
         notoriedad: pj.notoriedad,
         alerta: pj.alertaSistema,
@@ -4957,16 +4963,8 @@ function inicializarPartesNpc() {
 }
 
 /* Sistema de Tiradas de Habilidades _________________________________________ */
-const MAPEO_HABILIDADES_CARACTERISTICAS = {
-    atletismo: 'fortaleza',
-    combate: 'reflejos',
-    percepcion: 'inteligencia',
-    subterfugio: 'reflejos',
-    comunicacion: 'inteligencia',
-    cultura: 'voluntad',
-    profesion: 'voluntad',
-    sacro: 'voluntad'
-};
+// Característica con la que se tira cada habilidad (dificultad.js)
+const MAPEO_HABILIDADES_CARACTERISTICAS = CARACTERISTICA_HABILIDAD;
 
 /**
  * Configuración común de las tiradas.
@@ -5046,6 +5044,8 @@ function inicializarTiradasHabilidades() {
                 // Carisma: quien sea el objetivo puede pulsar el pop-up para ver si le convence (recibirConvencer)
                 convencer: habilidadId === "comunicacion",
                 emocion,
+                // El máster pulsa el pop-up para ver la tabla de dificultad del piso (interfazDificultad.js)
+                habilidad: habilidadId,
                 ...(objetivo && { subtitulo: `Para ${objetivo.nombre || "otro personaje"}`, soloPara: [objetivo.instancia, instanciaEmisora()],
                     objetivoConvencer: { instancia: objetivo.instancia, nombre: objetivo.nombre } })
             });
@@ -7847,7 +7847,9 @@ function inicializarOpciones() {
                 { clave: "exportarMaster", etiqueta: "Exportar…", icono: "guardar" },
                 { clave: "importarMaster", etiqueta: "Importar…", icono: "cargar" },
                 // Protagonistas y personajes elegidos para el generador de contenido (exportarGrupo.js)
-                { clave: "exportarGrupo", etiqueta: "Exportar grupo…", icono: "grupo" }
+                { clave: "exportarGrupo", etiqueta: "Exportar grupo…", icono: "grupo" },
+                // % de cada habilidad para la tabla de dificultad de las tiradas (interfazDificultad.js)
+                { clave: "configDificultad", etiqueta: "Dificultad de tiradas…", icono: "dado" }
             ] }] : []),
             { clave: "historial", etiqueta: "Historial de avisos", icono: "historial" },
             estaSilenciado()
@@ -7904,6 +7906,11 @@ function inicializarOpciones() {
                     reproducir("click");
                     menu.cerrar({ sonido: false });
                     (clave === "exportarMaster" ? abrirExportarMaster : abrirExportarGrupo)();
+                    break;
+                case "configDificultad":
+                    reproducir("click");
+                    menu.cerrar({ sonido: false });
+                    abrirConfigDificultad();
                     break;
                 case "importarMaster":
                     // El selector de fichero tiene que abrirse dentro del clic
@@ -10311,7 +10318,7 @@ function inicializarDebug() {
         // Rotura de armadura, escudo inhabilitado y Soñar despierto (lista de fallos; vacía si todo va bien)
         comprobarEfectosNuevos,
         // Resistencias en %, modificadores de ventaja / crítico fácil y artes con dado (listas de fallos)
-        comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo,
+        comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad,
         // Recibir un golpe como desde un pop-up, p. ej. fichaDebug.recibirGolpe({ total: 5, efecto: { nombre: "X", estados:
         // [{ clave: "escudoInhabilitado", valor: 6, turnos: 3 }] } }, { tirada: 14 })
         recibirGolpe: (golpe, opciones = {}) => recibirGolpe({ total: 0, elemental: [], ...golpe }, { autor: "Prueba", titulo: "Prueba", ...opciones }),
@@ -10619,6 +10626,15 @@ document.addEventListener("DOMContentLoaded", () => {
             detalleObjeto: (objeto) => `${TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? ""} · ${detalleObjeto(objeto)}`,
             abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
             abrirCrearObjeto: (...args) => abrirCrearObjetoEn(...args),
+            aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml))
+        });
+    }
+    // Dificultad de las tiradas de habilidad: pulsar el pop-up abre la tabla del piso (interfazDificultad.js)
+    if (MODO_MASTER) {
+        inicializarDificultad({
+            personajes: () => personajesDificultad(),
+            haySala: () => Boolean(getEstadoOnline().sala),
+            pisoSala, cambiarPisoSala, alCambiarPisoSala,
             aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml))
         });
     }

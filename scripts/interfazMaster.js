@@ -17,6 +17,7 @@ import { PROFESIONES, VALORES_COMBATE, estadisticasProtagonista, estadisticasSin
     tieneUnderworldSinHabilitar } from "./resumenFicha.js";
 import { ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ranurasUsadas, ranurasLibres, motivoInactiva, puedeTenerOniricas } from "./artes.js";
 import { iconoSao } from "./iconos.js";
+import { habilidadesTirada } from "./dificultad.js";
 import { escaparHtml } from "./html.js";
 import { reproducir } from "./sonidos.js";
 import { crearFichas, prepararFormularioSao, ponerResumen } from "./formularioSao.js";
@@ -906,6 +907,46 @@ function protagonistas() {
         if (!pj.protagonista || pj.esNpc) continue;
         lista.push({ id, nombre: pj.nombre || "Sin nombre", origen: "Máster", conectado: true, stats: estadisticasProtagonista(pj),
             uw: pj.tieneUnderworldActivo(), statsSinUw: estadisticasSinUnderworld(pj), statsConUw: estadisticasConUnderworld(pj) });
+    }
+    return lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+/**
+ * Personajes de la sala que no son NPC, para el panel de la ventana de dificultad (interfazDificultad.js):
+ * [{ id, nombre, nivel, origen, conectado, hab: { valores, modos, sinUw, conUw }, uw }].
+ * Los de los jugadores (conectados o no), por lo que publican en su estado de la sala (hab); los del máster que están
+ * en la sesión, por su ficha (el de pantalla con sus valores de ahora). Sin sala, solo los del máster.
+ */
+export function personajesDificultad() {
+    const lista = [];
+    const sala = getSalaMaster();
+    if (sala) {
+        for (const [jugador, personajes] of Object.entries(sala.registro)) {
+            if (jugador === sala.uid) continue;
+            for (const [id, registro] of Object.entries(personajes ?? {})) {
+                const estado = sala.estados[id];
+                if (!estado?.hab || registro?.npc || estado.mascota) continue;
+                lista.push({ id, nombre: estado.nombre || registro?.nombre || "Sin nombre", nivel: Number(estado.nivel) || 0, origen: "Sala",
+                    conectado: sala.conectados.has(`${jugador}|${id}`), hab: estado.hab, uw: estado.uw === true });
+            }
+        }
+    }
+    const enFicha = ctx.personaje();
+    for (const { id } of master.todos().filter(p => master.enSesion(p.id))) {
+        let pj = id === enFicha.idPersonaje ? enFicha : null;
+        if (!pj) {
+            const json = master.datosPersonaje(id)?.json;
+            if (!json) continue;
+            try {
+                pj = new PJ();
+                pj.cargarJSON(JSON.parse(json));
+            } catch {
+                continue;
+            }
+        }
+        if (pj.esNpc) continue;
+        lista.push({ id, nombre: pj.nombre || "Sin nombre", nivel: pj.nivel, origen: "Máster", conectado: true,
+            hab: habilidadesTirada(pj), uw: pj.tieneUnderworldActivo() });
     }
     return lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
 }

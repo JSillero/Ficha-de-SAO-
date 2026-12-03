@@ -22,6 +22,9 @@ import { cargarMagiaPendiente } from "./elementosSacro.js";
 import { cargarApoyo, aplicarApoyo } from "./apoyo.js";
 import { prepararInstrumento } from "./instrumentos.js";
 import { prepararAtaque, calcularDannoLanzamiento } from "./ataque.js";
+import { tablaDificultad, posicionEscalera, habilidadesTirada, cargarHabilidadesTirada, tiradaMedia, HABILIDADES_TIRADA,
+    CARACTERISTICA_ALTA } from "./dificultad.js";
+import { maxHabilidadNivel, rangoPiso } from "./pisos.js";
 
 /* Ids de la interfaz que no coinciden con el nombre del campo en PJ */
 const ALIAS_INTERFAZ = { arte: "puntosArte" };
@@ -709,6 +712,42 @@ export function comprobarDadoArte() {
 }
 
 /** Apoyo (apoyo.js), instrumentos y arrojadizas impregnadas o sin daño */
+/* Dificultad de las tiradas (dificultad.js): tablas crecientes en todos los pisos, casi imposible fuera de alcance sin
+   bonificadores, ejemplo de la guía (piso 4, Percepción 65 %: 19 · 24 · 30 · 36 · 41 · 47) y el resumen de habilidades */
+export function comprobarDificultad() {
+    const fallos = [];
+    for (let piso = 1; piso <= 100; piso++) {
+        for (const { clave } of HABILIDADES_TIRADA) {
+            const t = tablaDificultad(piso, clave);
+            if (t.valores.some((v, i) => i > 0 && v <= t.valores[i - 1])) fallos.push(`Piso ${piso}, ${clave}: no crece (${t.valores.join(" · ")}).`);
+            if (t.valores[5] <= t.maxHab + CARACTERISTICA_ALTA + 10) fallos.push(`Piso ${piso}, ${clave}: casi imposible alcanzable sin bonificadores.`);
+            if (t.maxHab !== maxHabilidadNivel(rangoPiso(piso).max)) fallos.push(`Piso ${piso}: máximo de habilidad mal calculado.`);
+        }
+    }
+    const ejemplo = tablaDificultad(4, "percepcion").valores.join(" · ");
+    if (ejemplo !== "19 · 24 · 30 · 36 · 41 · 47") fallos.push(`Piso 4, Percepción: ${ejemplo} (esperado 19 · 24 · 30 · 36 · 41 · 47).`);
+    const v = tablaDificultad(2, "percepcion").valores;
+    // Piso 2: 14 · 18 · 23 · 28 · 32 · 37; Muy difícil va de 28 a 32, así que 31 cae a 3/4 de ese tramo; Trivial de 7 a 14
+    if (Math.abs(posicionEscalera(31, v) - (100 / 6) * (4 + 3 / 4)) > 0.01) fallos.push(`Escalera: 31 en el piso 2 no cae a 3/4 de Muy difícil (${v.join(" · ")}).`);
+    if (Math.abs(posicionEscalera(28, v) - (100 / 6) * 4) > 0.01) fallos.push("Escalera: igualar Difícil no llega al final de su tramo.");
+    if (Math.abs(posicionEscalera(10.5, v) - (100 / 6) * 0.5) > 0.01 || posicionEscalera(37, v) !== 100) fallos.push("Escalera: Trivial o Casi imposible mal colocados.");
+    if (Math.abs(tiradaMedia(10, 1) - 17.975) > 0.001 || Math.abs(tiradaMedia(10, 2) - 19.975) > 0.001) fallos.push("Tirada media con ventaja mal calculada.");
+    const pj = new PJ();
+    pj.nivel = 35;
+    pj.esUnderworld = true;
+    pj.underworldHabilitado = true;
+    pj.percepcion = 7;
+    pj.inteligencia = 3;
+    pj.habilidadesUnderworld.percepcion = 4;
+    pj.calcularCaracteristicas();
+    const hab = cargarHabilidadesTirada(JSON.parse(JSON.stringify(habilidadesTirada(pj))));
+    if (hab?.valores.percepcion !== 14 || hab?.sinUw?.percepcion !== 10 || hab?.conUw) fallos.push(`Habilidades de tirada: ${JSON.stringify(hab)} (Percepción 14 con UW, 10 sin).`);
+    const npc = new PJ();
+    npc.esNpc = true;
+    if (habilidadesTirada(npc)) fallos.push("Un NPC publica habilidades de tirada.");
+    return fallos.map(f => `Dificultad: ${f}`);
+}
+
 export function comprobarApoyo() {
     const fallos = [];
     const apoyo = cargarApoyo({ modificadores: [{ modificado: "combate", numero: 3, turnos: -1 }, { modificado: "defensa", numero: 2, descansoCorto: true }],
@@ -750,7 +789,8 @@ export function ejecutarDebug(personaje, documento = document) {
         idaVueltaActual: actual.diferencias,
         idaVueltaPrueba: [...prueba.diferencias, ...npc.diferencias.map(d => `NPC: ${d}`), ...jefe.diferencias.map(d => `Jefe: ${d}`),
             ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(),
-            ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte(), ...comprobarApoyo()],
+            ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte(), ...comprobarApoyo(),
+            ...comprobarDificultad()],
         camposSinGuardar: [...new Set([...actual.sinGuardar, ...prueba.sinGuardar, ...npc.sinGuardar, ...jefe.sinGuardar, ...pesadilla.sinGuardar])],
         interfaz: verificarInterfaz(personaje, documento),
         avisos: validarFicha(personaje)

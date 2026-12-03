@@ -6779,3 +6779,301 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     width: 44px;
     text-align: center;
 }
+
+/* Dificultad de una tirada de habilidad (#modalDificultad, pintarTirada en interfazDificultad.js): quién tira y el total,
+   el piso y la escalera de 6 tramos (cada tramo empieza en su valor; verde lo que la tirada iguala o supera, rojo lo
+   que no) con una marca en el total (--pos, de 0 a 1) */
+.tirada-dificultad {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.tirada-dificultad .quien { flex: 1; min-width: 0; }
+.tirada-dificultad .nombre { font-size: 15px; color: #4D4D4D; overflow-wrap: anywhere; }
+.tirada-dificultad .detalle { font-size: 12px; color: #888; }
+.tirada-dificultad .total { font-size: 26px; color: #4D4D4D; text-align: center; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tirada-dificultad .total small { display: block; font-size: 10px; color: #888; letter-spacing: 0.06em; }
+
+.texto-rango-piso {
+    margin-left: auto;
+    font-size: 12px;
+    color: #888;
+    white-space: nowrap;
+}
+
+.resumen-dificultad {
+    margin: 0;
+    font-size: 12px;
+    color: #5a5a5a;
+    line-height: 1.5;
+}
+
+.resumen-dificultad b { color: #4D4D4D; font-variant-numeric: tabular-nums; }
+
+.escalera-dificultad {
+    position: relative;
+    padding: 34px 12px 10px;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.barra-dificultad {
+    position: relative;
+    display: flex;
+    height: 42px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #c0392b;
+}
+
+/* Verde hasta donde llega la tirada (--pos, de 0 a 1) */
+.relleno-dificultad {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(100% * var(--pos, 0));
+    background: #27ae60;
+    transition: width 0.25s;
+}
+
+/* Iguala o supera Casi imposible: toda la barra con colores cambiantes */
+.barra-dificultad.arcoiris {
+    background: linear-gradient(90deg, #c0392b, #e67e22, #f1c40f, #27ae60, #3478bf, #9b59b6, #c0392b);
+    background-size: 300% 100%;
+    animation: arcoiris-dificultad 3s linear infinite;
+}
+
+.barra-dificultad.arcoiris .relleno-dificultad { display: none; }
+
+@keyframes arcoiris-dificultad {
+    from { background-position: 0% 50%; }
+    to { background-position: 150% 50%; }
+}
+
+.escalon-dificultad {
+    position: relative;
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 2px;
+    color: #fff;
+    font-size: 11px;
+    line-height: 1.15;
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Corte al final de cada tramo (su valor va debajo, a la derecha) */
+.escalon-dificultad + .escalon-dificultad::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: rgba(255, 255, 255, 0.7);
+}
+
+.valores-dificultad {
+    display: flex;
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+}
+
+.valores-dificultad span {
+    flex: 1;
+    padding-right: 2px;
+    text-align: right;
+    font-size: 15px;
+    color: #4D4D4D;
+}
+
+.marca-dificultad {
+    position: absolute;
+    top: 6px;
+    left: calc(12px + (100% - 24px) * var(--pos, 0));
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+    transition: left 0.25s;
+}
+
+.marca-dificultad b {
+    display: block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #4D4D4D;
+    color: #EBA601;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.marca-dificultad::after {
+    content: "";
+    display: block;
+    width: 2px;
+    height: 50px;
+    margin: 0 auto;
+    background: #4D4D4D;
+}
+
+.leyenda-dificultad {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: #5a5a5a;
+    text-align: center;
+}
+
+/* Configuración de la dificultad (#modalConfigDificultad, pintarConfig en interfazDificultad.js): deslizadores, piso de
+   ejemplo y tabla. Con el panel de personajes (.con-personajes) la ventana se ensancha y el panel es otra columna: la
+   izquierda conserva su ancho y las dos tablas comparten fila (subgrid), así quedan niveladas */
+.cuerpo-config-dificultad {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+}
+
+.deslizadores-dificultad {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.deslizador-dificultad {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr) 3.2em;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #666;
+}
+
+.deslizador-dificultad input[type="range"] {
+    width: 100%;
+    accent-color: #EBA601;
+}
+
+.deslizador-dificultad .pct {
+    text-align: right;
+    color: #4D4D4D;
+    font-variant-numeric: tabular-nums;
+}
+
+.piso-config-dificultad {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+}
+
+.tabla-config-dificultad {
+    overflow-x: auto;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.tabla-dificultad {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    color: #4D4D4D;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Mismo alto de fila en la tabla de dificultades y en la del panel */
+.tabla-dificultad thead tr { height: 46px; }
+.tabla-dificultad tbody tr { height: 40px; }
+
+.tabla-dificultad th,
+.tabla-dificultad td,
+.tabla-protagonistas.tabla-dificultad th,
+.tabla-protagonistas.tabla-dificultad td {
+    padding: 0 6px;
+    border: 0;
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.tabla-dificultad thead th { background: #f4f4f4; font-weight: normal; color: #5a5a5a; }
+.tabla-dificultad tbody th,
+.tabla-protagonistas.tabla-dificultad tbody th { text-align: left; font-weight: normal; color: #666; }
+.tabla-dificultad tbody th small { font-size: 10px; color: #888; }
+.tabla-dificultad tbody tr > * { border-top: 1px solid #f4f4f4; }
+.tabla-dificultad td.cambia { animation: brillo-dificultad 0.6s; }
+
+@keyframes brillo-dificultad {
+    from { background: #e3d3a6; }
+    to { background: transparent; }
+}
+
+.restablecer-dificultad { justify-content: center; }
+
+.panel-dificultad { min-width: 0; }
+.panel-dificultad .valor-p { display: block; font-size: 14px; }
+.panel-dificultad .media-p { display: block; font-size: 11px; color: #888; }
+.panel-dificultad td.maximo .valor-p { color: #EBA601; font-weight: bold; }
+.panel-dificultad td.maximo .media-p { font-weight: normal; }
+.panel-dificultad thead th small,
+.panel-dificultad thead th .marca-uw { display: block; font-size: 10px; color: #888; }
+.panel-dificultad thead th .marca-uw { color: #8a6d2a; }
+.panel-dificultad .modo-tirada { margin-left: 2px; font-size: 10px; font-weight: bold; }
+.panel-dificultad .modo-tirada.ventaja { color: #27ae60; }
+.panel-dificultad .modo-tirada.desventaja { color: #c0392b; }
+.panel-dificultad-cabecera { display: grid; gap: 6px; align-content: end; }
+.panel-dificultad-cabecera .panel-protagonistas-titulo,
+.panel-dificultad-cabecera .panel-protagonistas-nota { margin: 0; }
+
+#modalConfigDificultad.con-personajes .modal-dialog { max-width: min(1300px, 96vw); }
+
+#modalConfigDificultad.con-personajes .cuerpo-config-dificultad {
+    grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    column-gap: 16px;
+}
+
+#modalConfigDificultad.con-personajes .deslizadores-dificultad { grid-column: 1; grid-row: 1; }
+#modalConfigDificultad.con-personajes .piso-config-dificultad { grid-column: 1; grid-row: 2; }
+#modalConfigDificultad.con-personajes .tabla-config-dificultad { grid-column: 1; grid-row: 3; align-self: start; }
+#modalConfigDificultad.con-personajes .restablecer-dificultad { grid-column: 1; grid-row: 4; }
+
+#modalConfigDificultad.con-personajes .panel-dificultad {
+    grid-column: 2;
+    grid-row: 1 / 5;
+    display: grid;
+    grid-template-rows: subgrid;
+    width: auto;
+    overflow: visible;
+    padding: 0 12px;
+}
+
+#modalConfigDificultad.con-personajes .panel-dificultad-cabecera { grid-row: 1 / 3; padding-top: 12px; }
+#modalConfigDificultad.con-personajes .panel-dificultad-tabla { grid-row: 3; align-self: start; }
+#modalConfigDificultad.con-personajes .panel-dificultad-nota { grid-row: 4; padding-bottom: 12px; }
+
+/* Una columna: el panel va encima, sin nivelar */
+@media (max-width: 1024px) {
+    #modalConfigDificultad.con-personajes .cuerpo-config-dificultad { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    #modalConfigDificultad.con-personajes .cuerpo-config-dificultad > * { grid-column: 1; grid-row: auto; }
+    #modalConfigDificultad.con-personajes .panel-dificultad { display: block; order: -1; padding: 12px; }
+    #modalConfigDificultad.con-personajes .panel-dificultad > * + * { margin-top: 8px; }
+}
+
+@media (max-width: 600px) {
+    .deslizador-dificultad { grid-template-columns: 5.5em minmax(0, 1fr) 3em; }
+    .escalon-dificultad { font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .marca-dificultad, .relleno-dificultad { transition: none; }
+    .barra-dificultad.arcoiris { animation: none; }
+    .tabla-dificultad td.cambia { animation: none; }
+}

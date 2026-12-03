@@ -54,6 +54,10 @@ const origen = {
 
 /* Modo máster: sus propios pop-ups también se pueden recibir (en el personaje que tenga en pantalla) */
 let golpesPropiosAplicables = () => false;
+/* Modo máster: pulsar el pop-up de una tirada de habilidad (datos.habilidad) abre la ventana de dificultad
+   (interfazDificultad.js). fn(evento); null = nada */
+let alPulsarTiradaHabilidad = null;
+export function setAlPulsarTiradaHabilidad(fn) { alPulsarTiradaHabilidad = typeof fn === "function" ? fn : null; }
 export function setGolpesPropiosAplicables(fn) {
     golpesPropiosAplicables = fn;
 }
@@ -254,6 +258,12 @@ function pintarEvento(evento, propio, idAutorPropio = null) {
     const conApoyo = anadirBloqueApoyo(popup, evento);
     if (conApoyo) activarApoyo(popup, evento);
     anadirBloqueConvencer(popup, evento, propio);
+    if (alPulsarTiradaHabilidad && evento.tipo === "tirada" && typeof evento.datos?.habilidad === "string") {
+        const abrir = alPulsarTiradaHabilidad;
+        popup.classList.add("abre-dificultad");
+        popup.title = "Ver la dificultad";
+        popup.addEventListener("click", () => abrir(evento));
+    }
     mostrarPopup(popup, { titulo, tipo: conApoyo ? "tirada" : tipoPopup, evento });
     // Los propios ya han sonado al hacer la acción; los de los demás suenan aquí (salvo los que piden silencio,
     // p. ej. la derrota de una pesadilla)

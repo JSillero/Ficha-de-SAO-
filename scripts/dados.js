@@ -45,11 +45,13 @@ import { escaparHtml, colorSeguro } from "./html.js";
  * - notas: líneas de texto bajo el total (p. ej. los objetivos de un instrumento).
  * - objetivoConvencer: { instancia, nombre } del objetivo de una tirada de Carisma (eventos.js, recibirConvencer).
  * - apoyo: bloque de apoyo (apoyo.js) que pulsa quien lo recibe (eventos.js lo pinta en cualquier evento).
+ * - habilidad: clave de la habilidad en las tiradas de habilidad; el máster pulsa el pop-up para ver la dificultad
+ *   (interfazDificultad.js).
  */
 export function ejecutarTirada({ nombreAccion, valorHabilidad, valorCaracteristica, modoTirada, criticoFacil,
     bonificador = 0, etiquetaBonificador = "Bonif.",
     etiquetaHabilidad = "Hab.", etiquetaCaracteristica = "Caract.", subtitulo = "", etiquetaTotal = "TOTAL",
-    calcularDanno = null, soloPara = null, notas = null, apoyo = null, convencer = false, emocion = "", objetivoConvencer = null }) {
+    calcularDanno = null, soloPara = null, notas = null, apoyo = null, convencer = false, emocion = "", objetivoConvencer = null, habilidad = null }) {
 
     /** @type {ResultadoTirada} */
     const resultado = {
@@ -77,6 +79,7 @@ export function ejecutarTirada({ nombreAccion, valorHabilidad, valorCaracteristi
     if (Array.isArray(soloPara)) resultado.soloPara = soloPara.map(String);
     if (Array.isArray(notas) && notas.length) resultado.notas = notas.map(String);
     if (apoyo) resultado.apoyo = apoyo;
+    if (habilidad) resultado.habilidad = String(habilidad).slice(0, 30);
     // Carisma o instrumento: los objetivos pueden pulsar el pop-up para ver si les convence (eventos.js)
     if (convencer) resultado.convencer = true;
     // Emoción que se quiere encender o apagar: no se pinta en la tirada, solo en la notificación si convence

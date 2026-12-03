@@ -684,3 +684,7 @@
     color: #7fd17f;
     cursor: default;
 }
+
+/* Modo máster: el pop-up de una tirada de habilidad abre la ventana de dificultad (interfazDificultad.js) */
+.popup-dado.abre-dificultad { cursor: pointer; }
+.popup-dado.abre-dificultad:hover { box-shadow: 0 0 0 2px #EBA601; }
