@@ -386,18 +386,25 @@ export function descartar(lista, indice, huecosFijos) {
 const consumir = (pj, indice) => descartar(pj.inventario, indice, true);
 
 /* Los usos de objetos aceptan un índice del inventario o una referencia { origen, ranura?, indice }:
-   origen "inventario" o "cinturon" (ranura = "accesorio-N" del cinturón, ver cinturon.js) */
+   origen "inventario", "cinturon" (ranura = "accesorio-N" del cinturón, ver cinturon.js) o "botin" (pj.botin: comer,
+   beber y equipar directamente lo recibido) */
 const esRefCinturon = (ref) => ref && typeof ref === "object" && ref.origen === "cinturon";
+const esRefBotin = (ref) => ref && typeof ref === "object" && ref.origen === "botin";
 /** Objeto al que apunta una referencia (o un índice del inventario), o null */
 export function objetoEn(pj, ref) {
     if (esRefCinturon(ref)) return equipoEnRanura(pj, ref.ranura)?.cinturon?.objetos?.[ref.indice] ?? null;
+    if (esRefBotin(ref)) return pj.botin?.[ref.indice] ?? null;
     return pj.inventario[ref && typeof ref === "object" ? ref.indice : ref] ?? null;
 }
-/** Gasta una unidad del objeto de la referencia (en el cinturón, el hueco queda vacío) */
+/** Gasta una unidad del objeto de la referencia (en el cinturón, el hueco queda vacío; en el botín, sale de la lista) */
 function consumirDe(pj, ref) {
     if (esRefCinturon(ref)) {
         const lista = equipoEnRanura(pj, ref.ranura)?.cinturon?.objetos;
         if (lista) descartar(lista, ref.indice, true);
+        return;
+    }
+    if (esRefBotin(ref)) {
+        if (pj.botin) descartar(pj.botin, ref.indice, false);
         return;
     }
     consumir(pj, ref && typeof ref === "object" ? ref.indice : ref);
@@ -476,10 +483,10 @@ export function quitarComida(pj) {
 }
 
 export function comer(pj, indice) {
-    const objeto = pj.inventario[indice];
+    const objeto = objetoEn(pj, indice);
     if (objeto?.tipo !== "comida") return fallo("No es comida.");
     const resumen = efectoComida(pj, objeto);
-    consumir(pj, indice);
+    consumirDe(pj, indice);
     return exito(...resumen);
 }
 
@@ -986,14 +993,14 @@ export function motivoNoEquipar(pj, objeto) {
 }
 
 /**
- * Equipa un objeto del inventario.
+ * Equipa un objeto del inventario (o del botín: indice = { origen: "botin", indice }).
  * - Arma o escudo: en una mano vacía (destino), gasta la acción de esa mano (o de las dos).
  * - Armadura: si no llevas ninguna, gasta todas las acciones del turno.
  * - Accesorio: en la primera ranura libre, gasta la acción de una mano libre (en zona segura o base no hace falta).
  * - Reliquia que no es arma: como un arma de una mano.
  */
 export function equipar(pj, indice, destino, gastar = gastarEstricto(pj)) {
-    const objeto = pj.inventario[indice];
+    const objeto = objetoEn(pj, indice);
     if (objeto?.tipo !== "equipo") return fallo("No es equipamiento.");
     const motivo = motivoNoEquipar(pj, objeto);
     if (motivo) return fallo(motivo);
@@ -1020,7 +1027,8 @@ export function equipar(pj, indice, destino, gastar = gastarEstricto(pj)) {
             break;
         }
     }
-    pj.inventario[indice] = null;
+    if (esRefBotin(indice)) consumirDe(pj, indice);
+    else pj.inventario[typeof indice === "object" ? indice.indice : indice] = null;
     pj.calcularCaracteristicas();
     return exito(`Equipas ${objeto.nombre}`);
 }
@@ -1174,7 +1182,7 @@ function vaciarRanura(pj, ranura) {
 /** ¿Equipar intercambia lo que llevas? Solo en zona segura o base */
 export const equiparIntercambia = (pj) => esZonaSegura(pj);
 
-const listaDeOrigen = (pj, origen) => origen === "baul" ? pj.baul : pj.inventario;
+const listaDeOrigen = (pj, origen) => origen === "baul" ? pj.baul : origen === "botin" ? pj.botin ?? [] : pj.inventario;
 
 /* Motivo por el que no se puede quitar lo de esa ranura al intercambiar, o null */
 function motivoNoQuitar(pj, ranura) {
@@ -1299,7 +1307,8 @@ export function planIntercambio(pj, origen, indice, destino) {
     return { ranura: r.ranura, quitar: r.quitar, alBaul, motivo: null };
 }
 
-/** Equipa desde el inventario o el baúl sustituyendo lo que haga falta (ver planIntercambio). No gasta acciones. */
+/** Equipa desde el inventario, el baúl o el botín sustituyendo lo que haga falta (ver planIntercambio). No gasta
+ *  acciones. Desde el botín, lo quitado vuelve al botín. */
 export function equiparIntercambiando(pj, origen, indice, destino) {
     const plan = planIntercambio(pj, origen, indice, destino);
     if (plan.motivo) return fallo(plan.motivo);
@@ -1315,6 +1324,10 @@ export function equiparIntercambiando(pj, origen, indice, destino) {
         if (objeto.cantidad > 1) objeto.cantidad -= 1;
         else lista.splice(indice, 1);
         quitados.forEach(q => { anadirABaul(pj, q.objeto); resumen.push(`${q.objeto.nombre} → baúl`); });
+    } else if (origen === "botin") {
+        if (objeto.cantidad > 1) objeto.cantidad -= 1;
+        else lista.splice(indice, 1);
+        quitados.forEach(q => { lista.push(q.objeto); resumen.push(`${q.objeto.nombre} → botín`); });
     } else {
         lista[indice] = null;
         quitados.forEach((q, k) => {

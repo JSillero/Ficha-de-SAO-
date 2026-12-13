@@ -6,6 +6,7 @@ import { cargarObjeto, cargarObjetosClave, cargarEquipo } from "./objetos.js";
 import { TIPOS_DOS_MANOS, ARMAS } from "./equipamiento.js";
 import { cargarFases } from "./jefes.js"; // ciclo: solo se usa dentro de cargarNpc
 import { cargarAmbiente } from "./elementosSacro.js";
+import { pisoDeNivel } from "./pisos.js";
 
 /* Valores de combate que se editan a mano (clave en pj.npc → derivado del PJ que calcula) */
 export const VALORES_NPC = [
@@ -229,4 +230,10 @@ export function limpiarPesadilla(pj) {
 export function esCuerpoPorDefecto(pj) {
     const partes = pj.npc?.partes ?? [];
     return partes.length === PARTES_POR_DEFECTO.length && PARTES_POR_DEFECTO.every(p => partes.some(q => q.id === p.id));
+}
+
+/** Piso de un NPC para la EXP que da: el suyo (npc.piso) o, si no tiene, el de su nivel */
+export function pisoDeNpc(pj) {
+    if (!pj?.esNpc) return null;
+    return pj.npc?.piso ?? pisoDeNivel(pj.nivel);
 }

@@ -12,17 +12,21 @@
  *
  * Un solo trueque a la vez por pestaña (activo). En modo máster puede ser de uno de sus personajes que no está en
  * la ficha: activo.yo es su instancia ("m-<id>") y los cambios van por ctx.conPersonaje / ctx.leerPersonaje.
+ * Trueque local (activo.local): entre dos personajes de esta pestaña (dos del máster, o un jugador y su mascota). Los
+ * eventos de la propia pestaña no llegan, así que no se envía nada: cada mensaje cambia el punto de vista de la
+ * ventana al otro personaje (entregarLocal), y quien la usa responde por los dos.
  * Si la ficha tiene un trueque que no es el activo (se cerró a medias), comprobarTruequeColgado lo devuelve.
  *
  * ctx (inicializarTrueque, desde interfaz.js): personaje(), enLectura(), actualizarTodo(), aviso(titulo, lineas),
  *   iconoObjeto(objeto), detalleObjeto(objeto), leerPersonaje(instancia), conPersonaje(instancia, fn),
- *   abrirBotin(instancia) (si es el personaje de la ficha). */
+ *   abrirBotin(instancia) (si es el personaje de la ficha), propios() → instancias de los personajes de esta pestaña
+ *   (en modo máster, los de su sesión: también sin sala). */
 import {
     motivoNoTrueque, disponiblesTrueque, apartarOferta, devolverOferta, nuevoIdTrueque, cargarOferta, seleccionDeOferta,
     gastarManoTrueque, recibirOferta, describirOferta
 } from "./trueque.js";
 import { getPersonajesSala, getEstadoOnline } from "./interfazOnline.js";
-import { emitirPrivado, registrarManejador, instanciaEmisora } from "./eventos.js";
+import { emitirPrivado, registrarManejador, instanciaEmisora, esDeEstaPestana } from "./eventos.js";
 import { crearRejilla, prepararFormularioSao } from "./formularioSao.js";
 import { iconoSao } from "./iconos.js";
 import { escaparHtml } from "./html.js";
@@ -37,8 +41,23 @@ const el = (id) => document.getElementById(id);
 const ventana = () => el("modalTrueque");
 const entero = (valor) => Math.max(0, Math.min(1e6, Math.floor(Number(valor) || 0)));
 
-/** Personajes a los que se puede proponer un trueque */
-const destinatarios = () => (getEstadoOnline().sala ? getPersonajesSala().filter(p => !p.npc || p.trueque) : []);
+/** Personajes a los que se puede proponer un trueque: los de la sala y, en modo máster, también los suyos de la sesión
+    (sin sala, solo esos). No el propio */
+function destinatarios() {
+    const yo = activo?.yo ?? instanciaEmisora();
+    const sala = getEstadoOnline().sala ? getPersonajesSala() : [];
+    const propios = ctx.propios().filter(i => !sala.some(p => p.instancia === i)).map(instancia => {
+        const pj = ctx.leerPersonaje(instancia);
+        return pj && { instancia, nombre: pj.nombre, npc: Boolean(pj.esNpc), trueque: Boolean(pj.permitirTrueque) };
+    }).filter(Boolean);
+    // Sin sala, la instancia de la ficha es la de la pestaña y no la "m-<id>": se compara también el personaje
+    const idYo = ctx.leerPersonaje(yo)?.idPersonaje;
+    const esYo = (p) => p.instancia === yo || (propios.includes(p) && ctx.leerPersonaje(p.instancia)?.idPersonaje === idYo);
+    return [...sala, ...propios].filter(p => !esYo(p) && (!p.npc || p.trueque));
+}
+
+/** ¿Es un personaje de esta pestaña? Entonces el trueque es local (no se envía nada) */
+const esLocal = (instancia) => esDeEstaPestana(instancia) || ctx.propios().includes(instancia);
 
 /* El personaje propio del trueque (o el de la ficha si no hay ninguno) */
 const leerYo = () => ctx.leerPersonaje(activo?.yo ?? instanciaEmisora());
@@ -53,6 +72,7 @@ function guardar() {
 /* Envía un mensaje del trueque al otro. Devuelve la promesa del envío (true si ha salido) */
 function enviarEvento(accion, extra = {}) {
     if (!activo) return Promise.resolve(false);
+    if (activo.local) return Promise.resolve(entregarLocal(accion, extra));
     return emitirPrivado("trueque", { para: activo.con.instancia, id: activo.id, version: activo.version, accion, ...extra },
         { instancia: activo.yo, personaje: nombreDe(leerYo()) })
         .then(() => true)
@@ -60,6 +80,48 @@ function enviarEvento(accion, extra = {}) {
             ctx.aviso("Trueque", [`No se pudo enviar: ${error.message ?? error}`]);
             return false;
         });
+}
+
+/* Trueque local: lo que se "envía" se aplica ya al otro personaje de esta pestaña. propuesta y oferta pasan la
+   ventana a su punto de vista (guardado ya el trueque de quien envía); aceptar cierra su lado (el que acepta cierra el
+   suyo con intercambiar) y rechazar le devuelve lo apartado. Devuelve true (siempre "llega") */
+function entregarLocal(accion, extra) {
+    const { id, yo, con, version, mia } = activo;
+    const de = { instancia: yo, nombre: nombreDe(leerYo()) };
+    if (accion === "propuesta" || accion === "oferta") {
+        const otro = ctx.leerPersonaje(con.instancia);
+        // Un trueque suyo que se quedó a medias (de otro id): primero vuelve lo apartado
+        if (accion === "propuesta" && otro?.trueque && otro.trueque.id !== id) {
+            ctx.conPersonaje(con.instancia, p => { if (p.trueque?.mia) devolverOferta(p, p.trueque.mia); p.trueque = null; });
+        }
+        activo = {
+            id, yo: con.instancia, con: de, version, local: true,
+            estado: accion === "propuesta" ? "elegir" : "decidir",
+            mia: accion === "propuesta" ? null : (otro?.trueque?.id === id ? otro.trueque.mia : null),
+            suya: cargarOferta(extra.oferta)
+        };
+        seleccion.cantidades.clear();
+        seleccion.cor = 0;
+        guardar();
+    } else if (accion === "aceptar") {
+        // Lado del otro: entrega lo suyo (ya apartado) y recibe lo que se le daba
+        const recibe = mia;
+        const lineas = ctx.conPersonaje(con.instancia, pj => {
+            const mano = gastarManoTrueque(pj);
+            pj.trueque = null;
+            return [...recibirOferta(pj, recibe), ...(mano ? [] : ["No tenía una mano libre con su acción: no se ha gastado ninguna."])];
+        }) ?? [];
+        ctx.aviso(`Trueque hecho: ${con.nombre}`, lineas);
+        if (recibe?.objetos.length) ctx.abrirBotin(con.instancia);
+    } else if (accion === "rechazar") {
+        const lineas = ctx.conPersonaje(con.instancia, pj => {
+            const suya = pj.trueque?.id === id ? pj.trueque.mia : null;
+            pj.trueque = null;
+            return suya ? devolverOferta(pj, suya) : [];
+        }) ?? [];
+        if (lineas.length) ctx.aviso(`Trueque cancelado: ${con.nombre}`, lineas);
+    }
+    return true;
 }
 
 /* Trueque cerrado: lo apartado pasa al otro y se recibe su oferta. Quien acepta ya ha comprobado la mano; quien
@@ -166,8 +228,9 @@ function pintarElegir() {
             : `<option value="">Nadie conectado</option>`;
         select.value = seleccion.destino;
         sincronizarDestino?.();
-        motivo = !getEstadoOnline().sala ? "Entra en una sala para hacer trueques."
-            : !lista.length ? "No hay nadie en la sala con quien hacer un trueque." : null;
+        motivo = lista.length ? null
+            : !getEstadoOnline().sala ? "Entra en una sala para hacer trueques."
+            : "No hay nadie en la sala con quien hacer un trueque.";
     }
     motivo ??= motivoNoTrueque(pj);
 
@@ -198,9 +261,11 @@ function pintar() {
         : estado === "decidir" ? `${otro} ha respondido. Acepta, rechaza o haz una contraoferta.`
         : activo.mia === null && activo.version <= 1 && activo.suya ? `${otro} te propone un trueque. Elige qué ofreces a cambio (puede ser nada).`
         : `Contraoferta para ${otro}: cambia lo que ofreces.`;
+    // Trueque local: la ventana va cambiando de personaje; se dice cuál está eligiendo o decidiendo
+    const textoFinal = activo?.local && texto ? `${nombreDe(leerYo())}: ${texto}` : texto;
     const estadoEl = el("textoEstadoTrueque");
-    estadoEl.hidden = !texto;
-    estadoEl.textContent = texto;
+    estadoEl.hidden = !textoFinal;
+    estadoEl.textContent = textoFinal;
 
     el("bloqueSuyaTrueque").hidden = !activo?.suya;
     if (activo?.suya) {
@@ -261,7 +326,8 @@ function enviarOferta() {
     if (!activo) {
         activo = {
             id: nuevoIdTrueque(), yo, con: { instancia: destino.instancia, nombre: destino.nombre || "Sin nombre" },
-            estado: "esperando", version: 1, mia: resultado.oferta, suya: null
+            estado: "esperando", version: 1, mia: resultado.oferta, suya: null,
+            ...(esLocal(destino.instancia) ? { local: true } : {})
         };
         guardar();
         enviarEvento("propuesta", { oferta: resultado.oferta });

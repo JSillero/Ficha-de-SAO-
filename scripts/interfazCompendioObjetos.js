@@ -14,7 +14,7 @@ import { iconoSao } from "./iconos.js";
 import { escaparHtml } from "./html.js";
 import { reproducir } from "./sonidos.js";
 import { leerObjetosComunesNube, guardarObjetosComunesNube, masterDeLaSala, usuarioOnline, haySesionOnline,
-    alCambiarSesionOnline, mensajeErrorOnline } from "./interfazOnline.js";
+    alCambiarSesionOnline, mensajeErrorOnline, pisoSala, alCambiarPisoSala } from "./interfazOnline.js";
 
 let ctx = null;
 let vista = "compendio";
@@ -37,6 +37,7 @@ const fuente = () => (ctx.esMaster ? "propio" : "sala");
 const el = (id) => document.getElementById(id);
 const ventana = () => el("modalCompendioObjetos");
 
+const ordenCategoria = (e) => Object.keys(compendio.CATEGORIAS_OBJETO).indexOf(e.categoria);
 const normalizar = (texto) => String(texto ?? "").trim().toLocaleLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const etiquetaPiso = (piso) => piso === null ? "Sin piso" : `Piso ${piso}`;
 // permitido-lectura: se ve también en modo lectura (la CSS oculta allí el resto de acciones)
@@ -61,8 +62,13 @@ function filaObjeto(objeto, { info = "", acciones = "", datos = "", clase = "" }
 function pintarCompendio() {
     const lectura = ctx.enLectura();
     const editor = ctx.esMaster;
-    // Los jugadores no ven los ocultos
-    const todas = compendio.listar(fuente()).filter(e => editor || !e.oculto);
+    // Los jugadores no ven los ocultos ni los de pisos superiores al de la sala (ni los que no tienen piso), y ven
+    // primero los del piso de la sala: dentro de cada categoría, del piso más alto al más bajo
+    const piso = pisoSala();
+    const todas = editor ? compendio.listar(fuente())
+        : compendio.listar(fuente()).filter(e => !e.oculto && e.piso !== null && e.piso <= piso)
+            .sort((a, b) => ordenCategoria(a) - ordenCategoria(b)
+                || b.piso - a.piso || a.nombre.localeCompare(b.nombre));
     const eligiendo = Boolean(alElegir);
     const estado = el("estadoCompendioObjetos");
     estado.textContent = textoEstado();
@@ -78,7 +84,7 @@ function pintarCompendio() {
     filtroCat.value = categorias.includes(catElegida) ? catElegida : "";
     const filtroPiso = el("filtroPisoCompendioObjetos");
     const pisoElegido = filtroPiso.value;
-    const pisos = [...new Set(todas.map(e => e.piso))].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
+    const pisos = [...new Set(todas.map(e => e.piso))].sort((a, b) => editor ? (a ?? Infinity) - (b ?? Infinity) : b - a);
     filtroPiso.innerHTML = `<option value="">Todos</option>` + pisos
         .map(piso => `<option value="${piso ?? "sin"}">${etiquetaPiso(piso)}</option>`).join("");
     filtroPiso.value = [...filtroPiso.options].some(o => o.value === pisoElegido) ? pisoElegido : "";
@@ -94,6 +100,7 @@ function pintarCompendio() {
             : editor ? "El compendio está vacío. Crea uno con \"+ Crear objeto\" o añade los de una ficha con \"Desde la ficha\"."
             : estadoNube === "cargando" ? "Cargando…"
             : estadoNube === "sinSala" ? "Los objetos comunes son los del máster de tu sala."
+            : compendio.listar(fuente()).length ? `No hay objetos comunes del piso ${piso} o inferiores.`
             : "El máster de la sala aún no tiene objetos comunes."}</p>`;
         return;
     }
@@ -456,6 +463,8 @@ export function inicializarCompendioObjetos(contexto) {
         subirCambios();
     });
     el("filtroCategoriaCompendioObjetos").addEventListener("change", pintarSiAbierto);
+    // Los jugadores ven hasta el piso de la sala: si el máster lo cambia, se repinta
+    alCambiarPisoSala(pintarSiAbierto);
     el("filtroPisoCompendioObjetos").addEventListener("change", pintarSiAbierto);
     el("filtroOcultoCompendioObjetos").addEventListener("change", pintarSiAbierto);
     el("buscarCompendioObjetos").addEventListener("input", pintarSiAbierto);

@@ -55,3 +55,15 @@ export function maxHabilidadNivel(nivel) {
     const resto = n % 15;
     return resto >= 10 ? (decenas + 1) * 10 : decenas * 10 + resto;
 }
+
+/* EXP de un enemigo de un piso inferior (03-progresion.md §2): quien está en un piso superior al del enemigo (por su
+   nivel, pisoDeNivel) solo recibe EXP_PISO_INFERIOR. Así no se pasa al nivel del piso siguiente farmeando enemigos
+   del piso de abajo */
+export const EXP_PISO_INFERIOR = 1;
+/** ¿El enemigo de ese piso es de un piso inferior al del personaje de ese nivel? (pisoEnemigo null = no se sabe) */
+export const esPisoInferior = (pisoEnemigo, nivelReceptor) =>
+    Number.isFinite(pisoEnemigo) && pisoEnemigo >= 1 && pisoEnemigo < pisoDeNivel(nivelReceptor);
+/** EXP que recibe un personaje de ese nivel por un enemigo de ese piso */
+export function expSegunPiso(exp, pisoEnemigo, nivelReceptor) {
+    return exp > 0 && esPisoInferior(pisoEnemigo, nivelReceptor) ? Math.min(exp, EXP_PISO_INFERIOR) : exp;
+}

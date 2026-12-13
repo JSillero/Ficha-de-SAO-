@@ -483,3 +483,16 @@ export function aplicarRotura(pj, potencia, turnos = ESTADOS_INFO.rotura.turnos,
     }
     return resumen;
 }
+
+/**
+ * Cura a mano (daño negativo escrito en Recibir daño, PV de una recompensa del máster): sube la vida hasta la Entereza
+ * (vidaMax, que ya descuenta la oscuridad) sin mirar pesadilla ni Anticuración, porque lo decide quien lo escribe.
+ * Devuelve las líneas del resumen.
+ */
+export function curarAMano(pj, cantidad) {
+    cantidad = Math.max(0, Math.floor(Number(cantidad) || 0));
+    const antes = pj.vida;
+    const curado = Math.max(0, Math.min(cantidad, pj.vidaMax - pj.vida));
+    pj.vida += curado;
+    return curado > 0 ? [`Cura ${curado} PV: ${antes} → ${pj.vida}`] : [`Ya tiene la vida al máximo (${pj.vida})`];
+}

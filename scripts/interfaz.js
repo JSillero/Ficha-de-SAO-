@@ -14,7 +14,7 @@ import { VALORES_COMBATE, PROFESIONES, crearResumenFicha, estadisticasProtagonis
 import {
     VALORES_NPC, MAX_TIRADAS_NPC, MAX_PARTES_NPC, cargarTiradaNpc, parteNpc, tieneParte, partesExtra, parteQueOcupa,
     partesDeEquipoNpc, motivoNoQuitarParte, quitarParte, anadirParte, anadirBrazo, esCuerpoPorDefecto, PARTE_DE_MANO, esPesadilla,
-    aciertoMaximo, defensaParalisisNpc, DEFENSA_MINIMA_NPC
+    aciertoMaximo, defensaParalisisNpc, DEFENSA_MINIMA_NPC, pisoDeNpc
 } from "./npc.js";
 import { pasarFaseSiToca, numeroFases, esJefe, barrasJefe, faseActual } from "./jefes.js";
 import { tirarFalloEmbriaguez } from "./embriaguez.js";
@@ -53,7 +53,7 @@ import {
     modoSigiloPorArmadura, puedeEntrarEnSigilo, entrarEnSigilo, salirDeSigilo, parteDisponible, sinEquipo, manoVacia
 } from "./turno.js";
 import { ESTADOS_INFO, TIPOS_DANNO, aplicarDanno, activarEstado, quitarEstado, estaActivo, estiloColor, CURAR_NEGATIVOS, noSeCura,
-    potenciaHemorragia, porcentajeHemorragia, dannoExplosionHemorragia, MAX_POTENCIA_HEMORRAGIA, tomarExplosionesHemorragia } from "./estados.js";
+    potenciaHemorragia, porcentajeHemorragia, dannoExplosionHemorragia, MAX_POTENCIA_HEMORRAGIA, tomarExplosionesHemorragia, curarAMano } from "./estados.js";
 import { cargarEstadoAlAcertar, cargarEstadosAlAcertar, describirEstadosAlAcertar, MAX_ESTADOS_AL_ACERTAR } from "./estadosAlAcertar.js";
 import { iconoSao, tieneIconoSao } from "./iconos.js";
 import { mostrarPopup, getHistorialPopups, vaciarHistorialPopups } from "./popups.js";
@@ -85,11 +85,11 @@ import { inicializarDificultad, abrirConfigDificultad } from "./interfazDificult
 import { habilidadesTirada, CARACTERISTICA_HABILIDAD } from "./dificultad.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
-import { pisoDeNivel } from "./pisos.js";
+import { pisoDeNivel, expSegunPiso, esPisoInferior, EXP_PISO_INFERIOR } from "./pisos.js";
 import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos } from "./interfazCompendioObjetos.js";
 import { inicializarPaqueteMaster, abrirExportarMaster, abrirExportarGrupo, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
 import { inicializarTrueque, comprobarTruequeColgado } from "./interfazTrueque.js";
-import { inicializarRecompensas, abrirRecompensasMaster, MAX_OBJETOS_RECOMPENSA } from "./interfazRecompensas.js";
+import { inicializarRecompensas, abrirRecompensasMaster, MAX_OBJETOS_RECOMPENSA, MAX_PA_PV } from "./interfazRecompensas.js";
 import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPendientes, abrirHistorialCreaciones,
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
@@ -892,13 +892,14 @@ function expCompartida(recibidos) {
 }
 
 /* Aplica la EXP compartida a los personajes de esta pestaña (lista [{ instancia, cantidad }] del evento) */
-function aplicarExpCompartida(lista, motivo) {
+function aplicarExpCompartida(lista, motivo, pisoNpc = null) {
     (Array.isArray(lista) ? lista : []).slice(0, 20).forEach(entrada => {
         const instancia = String(entrada?.instancia ?? "");
-        const cantidad = cantidadSegura(entrada?.cantidad);
-        if (!cantidad || !esDeEstaPestana(instancia)) return;
+        if (!esDeEstaPestana(instancia)) return;
         const pj = leerPersonajeDeInstancia(instancia);
         if (!pj || pj.esNpc) return;
+        const cantidad = expSegunPiso(cantidadSegura(entrada?.cantidad), pisoNpc, pj.nivel);
+        if (!cantidad) return;
         const nivelAntes = pj.nivel;
         conPersonajeDeInstancia(instancia, (p) => p.setExp((Number(p.experiencia) || 0) + cantidad));
         const despues = leerPersonajeDeInstancia(instancia);
@@ -918,6 +919,12 @@ function conUnderworldActivo(candidato) {
     return Boolean(candidato.id && getSalaMaster()?.estados?.[candidato.id]?.uw);
 }
 
+/* Nivel de un candidato a la EXP: los del máster, por su ficha; los de los jugadores, por su estado de la sala */
+function nivelCandidato(candidato) {
+    if (candidato?.instancia?.startsWith("m-")) return npcPorId(candidato.id ?? candidato.instancia.slice(2))?.nivel ?? null;
+    return candidato?.id ? getSalaMaster()?.estados?.[candidato.id]?.nivel ?? null : null;
+}
+
 function pintarMitadMuerteNpc() {
     if (muertePjAbierta) return; // la muerte de un personaje no da EXP
     const pj = npcPorId(muerteNpcAbierta?.id);
@@ -930,15 +937,22 @@ function pintarMitadMuerteNpc() {
         : `${elegido.nombre || "Este personaje"} tiene las habilidades del Underworld habilitadas: al recibir la recompensa se avisará de que el sistema ha sido alertado.`;
     const companeros = instancia ? companerosExp(instancia) : [];
     const mitad = Math.floor((pj?.npc.expRecompensa ?? 0) / 2);
-    document.getElementById("mitadMuerteNpc").textContent = companeros.length
-        ? `Su grupo recibe ${mitad} EXP cada uno: ${companeros.map(p => p.nombre || "Sin nombre").join(", ")}.`
-        : instancia ? "No tiene compañeros de grupo conectados." : "";
+    // Enemigo de un piso inferior al de quien recibe: solo EXP_PISO_INFERIOR (expSegunPiso, se aplica en alDerrota)
+    const pisoNpc = pisoDeNpc(pj);
+    const inferior = (p) => esPisoInferior(pisoNpc, nivelCandidato(p));
+    const nombres = (lista) => lista.map(p => p.nombre || "Sin nombre").join(", ");
+    const capados = [elegido, ...companeros].filter(p => p && inferior(p));
+    document.getElementById("mitadMuerteNpc").textContent = [
+        companeros.length ? `Su grupo recibe ${mitad} EXP cada uno: ${nombres(companeros)}.`
+            : instancia ? "No tiene compañeros de grupo conectados." : "",
+        capados.length ? `Enemigo de un piso inferior (piso ${pisoNpc}): ${nombres(capados)} solo recibe${capados.length > 1 ? "n" : ""} ${EXP_PISO_INFERIOR} EXP.` : ""
+    ].filter(Boolean).join(" ");
 }
 
 /* Reparto de la derrota: un evento "derrota" para toda la sala (con el sonido de muerte). Quien mata recibe toda la
    EXP y la recompensa (Cor y objetos clave directos; los objetos, a su botín); sus compañeros de grupo, la mitad de
    la EXP. Lo aplica cada pestaña al recibirlo (alDerrota). Sin sala solo se pinta aquí, para repartirlo a mano. */
-function repartirDerrota({ nombre, exp, cor, objetos, objetosClave, para, companeros, alertaSistema = false, muerte = false, armaFuego = false, pesadilla = false, magia = false }) {
+function repartirDerrota({ nombre, exp, cor, objetos, objetosClave, para, companeros, alertaSistema = false, muerte = false, armaFuego = false, pesadilla = false, magia = false, pisoNpc = null }) {
     const mitad = Math.floor(exp / 2);
     const lineas = [];
     // Pesadilla: se anuncia la derrota sin dar nada, sin alerta y sin sonido (silencio: tampoco la notificación)
@@ -998,6 +1012,8 @@ function repartirDerrota({ nombre, exp, cor, objetos, objetosClave, para, compan
         botin: para ? { cor, objetos, objetosClave } : null,
         // Habilidades del Underworld habilitadas: solo lo ve quien recibe la recompensa (no va en las líneas públicas)
         alertaSistema: Boolean(para && alertaSistema),
+        // Piso del NPC: quien está en un piso superior recibe solo EXP_PISO_INFERIOR (expSegunPiso, en alDerrota)
+        ...(Number.isFinite(pisoNpc) ? { pisoNpc } : {}),
         // EXP compartida (no va en las líneas públicas): [{ instancia, cantidad }]
         ...(compartida.length ? { compartida } : {})
     }, lectura ? { forzar: true, personaje: "Máster" } : {}); // en modo lectura no sale con el nombre del jugador
@@ -1025,8 +1041,13 @@ function alDerrota(evento) {
             [escaparHtml("Nadie recibe nada por una muerte con magia."), `<span class="alerta-sistema">El sistema ha sido alertado</span>`]);
         return;
     }
+    // EXP según el piso del enemigo y el nivel de quien la recibe (un enemigo de un piso inferior da solo 1)
+    const pisoNpc = Number.isFinite(d.pisoNpc) ? Math.trunc(d.pisoNpc) : null;
+    const expPara = (instancia, cantidad) => expSegunPiso(cantidad, pisoNpc, leerPersonajeDeInstancia(instancia)?.nivel);
+    const lineaPiso = (cantidad, recibida) => recibida < cantidad ? [`Enemigo de un piso inferior al tuyo: solo ${recibida} EXP`] : [];
     if (esDeEstaPestana(d.atacante)) {
-        const exp = cantidadSegura(d.exp);
+        const expTotal = cantidadSegura(d.exp);
+        const exp = expPara(d.atacante, expTotal);
         const cor = cantidadSegura(d.botin?.cor);
         const objetos = (Array.isArray(d.botin?.objetos) ? d.botin.objetos : []).slice(0, 50).map(cargarObjeto).filter(Boolean);
         const claves = cargarObjetosClave(Array.isArray(d.botin?.objetosClave) ? d.botin.objetosClave.slice(0, 50) : []);
@@ -1046,7 +1067,7 @@ function alDerrota(evento) {
         });
         if (pj) {
             const despues = leerPersonajeDeInstancia(d.atacante);
-            const lineas = exp > 0 ? [`+${exp} EXP`] : [];
+            const lineas = exp > 0 ? [`+${exp} EXP`, ...lineaPiso(expTotal, exp)] : [];
             if (d.muerte === true && !despues?.esNpc) lineas.push(`Notoriedad +3 (ahora ${despues?.notoriedad ?? 3})`);
             if (despues && despues.nivel > nivelAntes) lineas.push(`¡Sube a nivel ${despues.nivel}!`);
             if (cor > 0) lineas.push(`+${cor} Cor`);
@@ -1064,16 +1085,17 @@ function alDerrota(evento) {
         }
     }
     (Array.isArray(d.grupo) ? d.grupo : []).filter(esDeEstaPestana).forEach(instancia => {
-        const mitad = cantidadSegura(d.mitad);
+        const mitadTotal = cantidadSegura(d.mitad);
+        const mitad = expPara(instancia, mitadTotal);
         const nivelAntes = leerPersonajeDeInstancia(instancia)?.nivel;
         if (!recibir(instancia, (p) => p.setExp((Number(p.experiencia) || 0) + mitad))) return;
         const despues = leerPersonajeDeInstancia(instancia);
-        const lineas = [`+${mitad} EXP (tu grupo ha derrotado a ${npc})`];
+        const lineas = [`+${mitad} EXP (tu grupo ha derrotado a ${npc})`, ...lineaPiso(mitadTotal, mitad)];
         if (despues && despues.nivel > nivelAntes) lineas.push(`¡Sube a nivel ${despues.nivel}!`);
         mostrarPopupInfo(`${escaparHtml(despues?.nombre || "Tu personaje")}: EXP de grupo`, lineas.map(escaparHtml));
     });
     // EXP compartida (onírica de un compañero): lo que falta para llegar a lo suyo
-    aplicarExpCompartida(d.compartida, `derrota de ${npc}`);
+    aplicarExpCompartida(d.compartida, `derrota de ${npc}`, pisoNpc);
 }
 registrarAlRecibir("derrota", alDerrota);
 
@@ -1184,22 +1206,33 @@ function reenviarArtesPrestadas() {
 }
 
 /* Recompensas del máster (interfazRecompensas.js) ________________________________
- * Se aplican al personaje de esa instancia: EXP (puede subir de nivel), Cor, desbloqueos de arte (desbloqueosArteExtra)
- * y los objetos a su botín, que se abre solo. Valida lo recibido: puede venir de la sala. */
+ * Se aplican al personaje de esa instancia: EXP (puede subir de nivel), Cor, desbloqueos de arte (desbloqueosArteExtra),
+ * PA y PV (hasta su máximo; los PV con curarAMano, también con Anticuración) y los objetos a su botín, que se abre solo. Valida lo recibido: puede venir de la sala. */
 function aplicarRecompensa(instancia, datos) {
     const exp = cantidadSegura(datos?.exp);
     const cor = cantidadSegura(datos?.cor);
     const desbloqueos = Math.min(20, cantidadSegura(datos?.desbloqueos));
+    const pa = Math.min(MAX_PA_PV, cantidadSegura(datos?.pa));
+    const pv = Math.min(MAX_PA_PV, cantidadSegura(datos?.pv));
     const objetos = (Array.isArray(datos?.objetos) ? datos.objetos : []).slice(0, MAX_OBJETOS_RECOMPENSA)
         .map(o => { try { return cargarObjeto(o); } catch { return null; } }).filter(Boolean);
-    if (!exp && !cor && !desbloqueos && !objetos.length) return;
+    if (!exp && !cor && !desbloqueos && !pa && !pv && !objetos.length) return;
     const antes = leerPersonajeDeInstancia(instancia);
     if (!antes) return;
     const nivelAntes = antes.nivel;
+    const lineasPuntos = [];
     conPersonajeDeInstancia(instancia, (p) => {
         if (exp > 0) p.setExp((Number(p.experiencia) || 0) + exp);
         if (cor > 0) anadirCor(p, cor);
         if (desbloqueos > 0) anadirDesbloqueos(p, desbloqueos);
+        // Después de la EXP, por si sube de nivel y crece el máximo
+        if (pa > 0) {
+            const paAntes = Number(p.puntosArte) || 0;
+            const maximo = Math.max(paAntes, Number(p.puntosArteMax) || 0);
+            p.puntosArte = Math.min(maximo, paAntes + pa);
+            lineasPuntos.push(p.puntosArte > paAntes ? `+${p.puntosArte - paAntes} PA: ${paAntes} → ${p.puntosArte}` : "PA ya al máximo");
+        }
+        if (pv > 0) lineasPuntos.push(...curarAMano(p, pv));
         p.botin.push(...objetos);
     });
     const despues = leerPersonajeDeInstancia(instancia);
@@ -1208,6 +1241,7 @@ function aplicarRecompensa(instancia, datos) {
     if (despues && despues.nivel > nivelAntes) lineas.push(`¡Sube a nivel ${despues.nivel}!`);
     if (cor > 0) lineas.push(`+${cor} Cor`);
     if (desbloqueos > 0) lineas.push(`+${desbloqueos} desbloqueo${desbloqueos === 1 ? "" : "s"} de arte`);
+    lineas.push(...lineasPuntos);
     if (objetos.length) lineas.push(`Botín por recoger: ${objetos.map(o => `${o.nombre} ×${o.cantidad}`).join(", ")}`);
     mostrarPopupInfo(escaparHtml(`${despues?.nombre || "Tu personaje"} recibe una recompensa del máster`), lineas.map(escaparHtml));
     if (objetos.length) abrirBotinDe(instancia);
@@ -1234,6 +1268,32 @@ registrarManejador("recompensa", (evento) => {
  * se lee y se cambia con leerPersonajeDeInstancia / conPersonajeDeInstancia, y lo que ofrece sale en su nombre. */
 const listaBotinEl = document.getElementById("listaBotin");
 let eleccionBotin = null; // fila que está eligiendo a quién ofrecer
+let eleccionUsoBotin = null; // fila que está eligiendo cómo usarse (comer, beber o equipar)
+
+/* Usar directamente un objeto del botín (solo el del personaje de la ficha): comer, beber o equipar, con las mismas
+   reglas que desde el inventario (ejecutarUso con la referencia { origen: "botin", indice }; si es el botín de otro
+   personaje del máster, usarBotinOtro). null = no se usa así */
+function opcionesUsoBotin(objeto, pj = personaje) {
+    switch (objeto.tipo) {
+        case "comida":
+            return [{ accion: "comer", etiqueta: "Comer" + (pj.comidaActiva ? ` (sustituye a ${pj.comidaActiva})` : "") }];
+        case "pocion":
+            return [{ accion: "beber", etiqueta: "Beber (acción de cabeza)", motivo: motivoNoBeber(pj, objeto) }];
+        case "equipo":
+            return opcionesEquipar(objeto, "botin", pj);
+        default:
+            return null;
+    }
+}
+function botonUsarBotin(objeto, pj) {
+    const opciones = opcionesUsoBotin(objeto, pj);
+    if (!opciones) return "";
+    const titulo = objeto.tipo === "comida" ? "Comer" : objeto.tipo === "pocion" ? "Beber" : "Equipar";
+    // El de otro personaje del máster se usa sobre él aunque no esté en la ficha (usarBotinOtro), también en lectura
+    const motivo = pj === personaje && lectura ? "En la ficha de un jugador no se puede"
+        : !opciones.some(o => !o.motivo) ? opciones[0]?.motivo || "No se puede usar ahora" : "";
+    return botonObjeto("usarBotin", "usar", motivo || `${titulo}…`, Boolean(motivo));
+}
 let instanciaBotin = null; // null = el personaje de la ficha
 
 const pjBotin = () => leerPersonajeDeInstancia(instanciaBotin);
@@ -1263,7 +1323,8 @@ function pintarBotin() {
         const cabe = cabenEnInventario(pj, objeto) > 0;
         const eleccion = eleccionBotin === i ? `<div class="objeto-eleccion">
             ${companeros.map(m => `<button type="button" class="btn-eleccion" data-accion="ofrecerA" data-instancia="${escaparHtml(m.instancia)}">Ofrecer a ${escaparHtml(m.nombre || "Sin nombre")}</button>`).join("")}
-            <button type="button" class="btn-eleccion cancelar" data-accion="cancelar">Cancelar</button></div>` : "";
+            <button type="button" class="btn-eleccion cancelar" data-accion="cancelar">Cancelar</button></div>`
+            : eleccionUsoBotin === i ? htmlEleccion(opcionesUsoBotin(objeto, pj) ?? []) : "";
         return `<div class="fila-objeto" data-index="${i}">
             <span class="objeto-icono" title="${tipoInfo.etiqueta}">${iconoSao(iconoObjeto(objeto))}</span>
             <div class="objeto-info">
@@ -1272,6 +1333,7 @@ function pintarBotin() {
                 ${objeto.descripcion ? `<div class="objeto-descripcion">${escaparHtml(objeto.descripcion)}</div>` : ""}
             </div>
             <div class="objeto-acciones">
+                ${botonUsarBotin(objeto, pj)}
                 ${botonObjeto("coger", "inventario", cabe ? "Coger (al inventario)" : "No cabe en el inventario", !cabe)}
                 ${botonCinturon(objeto, true, pj)}
                 ${pj.esNpc ? "" : botonObjeto("baul", "baul", baulAccesible(pj) ? "Guardar en el baúl" : MOTIVOS_ZONA.baul, !baulAccesible(pj))}
@@ -1281,6 +1343,80 @@ function pintarBotin() {
             ${eleccion}
         </div>`;
     }).join("") : `<p class="lista-vacia">No tienes botín por recoger.</p>`);
+}
+
+/* Comer, beber o equipar desde el botín de otro personaje del máster (instanciaBotin), sin abrir su ficha: las mismas
+   funciones de objetos.js sobre él (conPersonajeDeInstancia). Gasta sus acciones; si no le quedan, se pregunta antes de
+   hacerlo igualmente. La embriaguez se tira con la suya. Lo que comparte la sala sale en su nombre. */
+async function usarBotinOtro(indice, opcion) {
+    const instancia = instanciaBotin;
+    const pj = pjBotin();
+    const objeto = pj.botin?.[indice];
+    if (!objeto) return;
+    const nombre = String(pj.nombre ?? "").trim() || "Alguien";
+    const como = { instancia, personaje: nombre };
+    const categoria = opcion.accion === "equipar" ? "equipo" : "objeto";
+    let fallo = null;
+    let resultado;
+
+    if (opcion.accion === "equipar" && opcion.intercambio) {
+        // Zona segura o base: sin acciones; lo quitado vuelve a su botín
+        const plan = planIntercambio(pj, "botin", indice, opcion.destino);
+        if (plan.motivo) return mostrarPopupInfo(escaparHtml(`No se puede: ${objeto.nombre}`), [escaparHtml(plan.motivo)]);
+        const nombreRanura = (r) => nombreDeEquipo(equipoEnRanura(pj, r));
+        if (plan.quitar.some(r => r !== plan.ranura) || plan.alBaul.length) {
+            const texto = [
+                `Para equipar ${objeto.nombre}, ${nombre} se quita: ${plan.quitar.map(nombreRanura).join(", ")}. Va${plan.quitar.length === 1 ? "" : "n"} al botín.`,
+                plan.alBaul.length ? `Al baúl: ${plan.alBaul.map(nombreRanura).join(", ")}.` : ""
+            ].filter(Boolean).join(" ");
+            if (!(await confirmarSao({ titulo: "Equipar", texto }))) return;
+        }
+        resultado = conPersonajeDeInstancia(instancia, p => equiparIntercambiando(p, "botin", indice, opcion.destino));
+    } else {
+        const ref = { origen: "botin", indice };
+        let sinAcciones = false;
+        let forzar = false;
+        const gastarDe = (p) => (partes) => {
+            const ok = partes === "todas" ? gastarTodas(p) : gastarVarias(p, partes);
+            if (!ok && !forzar) { sinAcciones = true; return false; }
+            fallo = tirarFalloEmbriaguez(p, categoria);
+            return !fallo;
+        };
+        const usar = (p) => {
+            switch (opcion.accion) {
+                case "comer":
+                    // Comer no gasta acciones: la embriaguez se tira aparte
+                    fallo = tirarFalloEmbriaguez(p, categoria);
+                    if (fallo) return { ok: false, resumen: [] };
+                    return comer(p, ref);
+                case "beber": return beberPocion(p, ref, gastarDe(p));
+                case "equipar": return equipar(p, ref, opcion.mano, gastarDe(p));
+                default: return null;
+            }
+        };
+        resultado = conPersonajeDeInstancia(instancia, usar);
+        if (sinAcciones) {
+            const motivo = estaIncapacitado(pj) ? `${nombre} no puede actuar (paralizado o dormido).` : `A ${nombre} no le quedan acciones para hacerlo.`;
+            if (!(await confirmarSao({ titulo: objeto.nombre, texto: `${motivo} ¿Hacerlo igualmente?` }))) return;
+            forzar = true;
+            resultado = conPersonajeDeInstancia(instancia, usar);
+        }
+    }
+    if (!resultado) return;
+    if (fallo) {
+        reproducir("mensaje");
+        emitirEvento("borracho", {
+            titulo: `${nombre} ha hecho algo absurdo`,
+            subtitulo: `Embriaguez · intentaba: ${{ comer: "Comer", beber: "Beber", equipar: "Equipar" }[opcion.accion]} ${objeto.nombre}`,
+            lineas: [fallo.mensaje, `${Math.round(fallo.probabilidad * 100)} % de fallar (bajo 0: ${fallo.habilidades.join(", ")})`]
+        }, como);
+        return;
+    }
+    if (!resultado.resumen?.length) return;
+    if (resultado.ok && opcion.accion === "comer" && objeto.modificadores?.length) resultado.resumen.splice(1, 0, textoModificadores(objeto.modificadores));
+    const subtitulo = resultado.ok ? SUBTITULOS_USO_COMPARTIDO[opcion.accion] : null;
+    if (subtitulo) emitirEvento("objeto", { titulo: `${nombre}: ${objeto.nombre}`, subtitulo, lineas: resultado.resumen }, como);
+    else mostrarPopupInfo(escaparHtml(resultado.ok ? `${nombre}: ${objeto.nombre}` : `No se puede: ${objeto.nombre}`), resultado.resumen.map(escaparHtml));
 }
 
 /* Abre la ventana (si hay otra a la vista, cuando se cierre) */
@@ -1381,10 +1517,23 @@ function inicializarBotin() {
                 anadirABaul(pj, pj.botin[indice]);
                 pj.botin.splice(indice, 1);
             });
+        } else if (accion === "usarBotin") {
+            eleccionUsoBotin = eleccionUsoBotin === indice ? null : indice;
+            eleccionBotin = null;
+        } else if (accion === "elegir") {
+            const pj = pjBotin();
+            const opcion = (opcionesUsoBotin(objeto, pj) ?? [])[Number(boton.dataset.opcion)];
+            eleccionUsoBotin = null;
+            if (opcion && !opcion.motivo) {
+                if (pj !== personaje) await usarBotinOtro(indice, opcion);
+                else if (!lectura) await ejecutarUso({ origen: "botin", indice }, opcion);
+            }
         } else if (accion === "ofrecer") {
             eleccionBotin = eleccionBotin === indice ? null : indice;
+            eleccionUsoBotin = null;
         } else if (accion === "cancelar") {
             eleccionBotin = null;
+            eleccionUsoBotin = null;
         } else if (accion === "ofrecerA") {
             const destino = companerosBotin().find(m => m.instancia === boton.dataset.instancia);
             if (!destino) return;
@@ -1421,7 +1570,7 @@ function inicializarBotin() {
         actualizarTodo();
     });
     const ventana = document.getElementById("modalBotin");
-    ventana.addEventListener("show.bs.modal", () => { eleccionBotin = null; pintarBotin(); });
+    ventana.addEventListener("show.bs.modal", () => { eleccionBotin = null; eleccionUsoBotin = null; pintarBotin(); });
     // Al cerrarse vuelve a ser la del personaje de la ficha (la que abre el menú del inventario)
     ventana.addEventListener("hidden.bs.modal", () => { instanciaBotin = null; });
 }
@@ -1472,7 +1621,8 @@ function inicializarMuerteNpc() {
             objetosClave: structuredClone(pj.npc.recompensa.objetosClave),
             para,
             companeros: para ? companerosExp(instancia) : [],
-            alertaSistema: conUnderworldActivo(para)
+            alertaSistema: conUnderworldActivo(para),
+            pisoNpc: pisoDeNpc(pj)
         };
         bootstrap.Modal.getOrCreateInstance(modalEl).hide();
         const motivo = retirarNpcMuerto(datos.id);
@@ -6311,7 +6461,7 @@ function emitirDannoRecibido(vidaAntes, subtitulo, lineas) {
     const nombre = String(personaje.nombre ?? "").trim() || "Tu personaje";
     const perdidos = vidaAntes - personaje.vida;
     emitirEvento("recibido", {
-        titulo: perdidos > 0 ? `${nombre} recibe ${perdidos} de daño` : `${nombre} recibe el golpe`,
+        titulo: perdidos > 0 ? `${nombre} recibe ${perdidos} de daño` : perdidos < 0 ? `${nombre} recupera ${-perdidos} PV` : `${nombre} recibe el golpe`,
         subtitulo,
         lineas
     });
@@ -6339,7 +6489,7 @@ function inicializarDanno() {
         <div class="fila-cantidad-danno" data-tipo="${tipo}" style="${estiloColor(info)}" hidden>
             <span class="opcion-icono">${iconoSao(info.icono)}</span>
             <label class="nombre-danno" for="cantidadDanno-${tipo}">${info.etiqueta}</label>
-            <input type="number" class="cantidad-danno" id="cantidadDanno-${tipo}" min="0" placeholder="0">
+            <input type="number" class="cantidad-danno" id="cantidadDanno-${tipo}" placeholder="0" title="Un número negativo cura">
             ${tipo === "fisico" ? `<label class="danno-check"><input type="checkbox" id="checkIgnorarArmadura"> Ignorar armadura</label>` : ""}
         </div>`;
     }).join("");
@@ -6352,14 +6502,17 @@ function inicializarDanno() {
         ? marcado("tipoDanno", "elemental") && marcado("elementoDanno", tipo)
         : marcado("tipoDanno", tipo));
 
-    /* [{ tipo, cantidad }] de los tipos marcados con cantidad > 0, en ORDEN_DANNO */
+    /* [{ tipo, cantidad }] de los tipos marcados con cantidad distinta de 0, en ORDEN_DANNO (negativa = cura) */
     const leerDannos = () => tiposMarcados()
-        .map(tipo => ({ tipo, cantidad: Math.max(0, parseInt(fila(tipo).querySelector(".cantidad-danno").value) || 0) }))
-        .filter(danno => danno.cantidad > 0);
+        .map(tipo => ({ tipo, cantidad: parseInt(fila(tipo).querySelector(".cantidad-danno").value) || 0 }))
+        .filter(danno => danno.cantidad !== 0);
+    const soloCura = (dannos) => dannos.every(d => d.cantidad < 0);
 
-    /* Aplica todos los daños y devuelve las líneas agrupadas por tipo */
+    /* Aplica todos los daños y devuelve las líneas agrupadas por tipo. Un daño negativo escrito a mano cura esos PV
+       hasta la Entereza, también a una pesadilla o con Anticuración (curarAMano de estados.js) */
     const aplicarTodos = (pj, dannos) => dannos.flatMap(({ tipo, cantidad }) => {
-        const resumen = aplicarDanno(pj, cantidad, tipo, { ignorarArmadura: tipo === "fisico" && checkIgnorar.checked });
+        const resumen = cantidad < 0 ? curarAMano(pj, -cantidad)
+            : aplicarDanno(pj, cantidad, tipo, { ignorarArmadura: tipo === "fisico" && checkIgnorar.checked });
         return dannos.length > 1 ? [`<b>${TIPOS_DANNO[tipo].etiqueta} ${cantidad}</b>`, ...resumen] : resumen;
     });
 
@@ -6391,7 +6544,12 @@ function inicializarDanno() {
 
     const aplicar = () => {
         const dannos = leerDannos();
-        if (!dannos.length || !puedeRecibirDanno(personaje)) return;
+        // En zona segura no se recibe daño, pero sí se puede curar a mano
+        if (!dannos.length) return;
+        if (!soloCura(dannos) && !puedeRecibirDanno(personaje)) {
+            mostrarPopupInfo("No se puede", [escaparHtml(`${MOTIVOS_ZONA.danno}: solo se puede curar (cantidades negativas).`)]);
+            return;
+        }
         const vidaAntes = personaje.vida;
         // Se comparte en la sala: texto plano (las cabeceras <b>Tipo n</b> pasan a "Tipo n:")
         const resumen = aplicarTodos(personaje, dannos).map(linea => linea.replace(/^<b>(.*)<\/b>$/, "$1:"));
@@ -6425,7 +6583,6 @@ function inicializarDanno() {
 
     // Al abrir: solo Físico marcado y todas las cantidades vacías
     document.getElementById("btnRecibirDanno").addEventListener("click", () => {
-        if (!puedeRecibirDanno(personaje)) return;
         modalEl.querySelectorAll('input[name="tipoDanno"], input[name="elementoDanno"]').forEach(input => {
             input.checked = input.value === "fisico";
         });
@@ -6760,8 +6917,8 @@ function actualizarZona() {
     btnTurno.setAttribute("aria-label", turno.titulo);
 
     const btnDanno = document.getElementById("btnRecibirDanno");
-    btnDanno.disabled = !puedeRecibirDanno(personaje);
-    btnDanno.title = btnDanno.disabled ? MOTIVOS_ZONA.danno : "Recibir daño";
+    // En zona segura se abre igual para curar a mano (cantidad negativa)
+    btnDanno.title = puedeRecibirDanno(personaje) ? "Recibir daño (negativo = curar)" : `${MOTIVOS_ZONA.danno}: solo curar (cantidad negativa)`;
 }
 
 /* Menú del inventario: inventario o baúl de la base ________________________ */
@@ -9426,11 +9583,11 @@ function opcionesImbuir(pocion, sinManoLibre) {
 
 /* Formas de equipar un objeto del inventario o del baúl. En zona segura o base se intercambia con lo que llevas
    (destinosIntercambio de objetos.js): se elige mano o accesorio a sustituir; fuera, solo en huecos vacíos. */
-function opcionesEquipar(objeto, origen) {
+function opcionesEquipar(objeto, origen, pj = personaje) {
     const tipo = objeto.equipo.tipo;
-    if (equiparIntercambia(personaje)) {
-        const nombres = (ranuras) => ranuras.map(r => nombreDeEquipo(equipoEnRanura(personaje, r))).join(", ");
-        return destinosIntercambio(personaje, objeto).map(({ destino, quitar, motivo }) => {
+    if (equiparIntercambia(pj)) {
+        const nombres = (ranuras) => ranuras.map(r => nombreDeEquipo(equipoEnRanura(pj, r))).join(", ");
+        return destinosIntercambio(pj, objeto).map(({ destino, quitar, motivo }) => {
             let etiqueta = "Equipar";
             if (categoriaEquipo(tipo) === "mano") {
                 etiqueta = TIPOS_DOS_MANOS.includes(tipo) ? "Equipar a dos manos" : `Equipar en ${ETIQUETAS_MANO[destino].toLowerCase()}`;
@@ -9442,12 +9599,12 @@ function opcionesEquipar(objeto, origen) {
             return { accion: "equipar", intercambio: true, origen, destino, etiqueta, motivo };
         });
     }
-    const motivo = motivoNoEquipar(personaje, objeto);
+    const motivo = motivoNoEquipar(pj, objeto);
     if (motivo || categoriaEquipo(tipo) !== "mano") {
         const coste = categoriaEquipo(tipo) === "armadura" ? " (todas las acciones)" : " (mano libre)";
         return [{ accion: "equipar", etiqueta: "Equipar" + coste, motivo }];
     }
-    const manos = manosParaEquipar(personaje, tipo);
+    const manos = manosParaEquipar(pj, tipo);
     const dosManos = TIPOS_DOS_MANOS.includes(tipo);
     return manos.map(mano => ({ accion: "equipar", mano, etiqueta: dosManos ? "Equipar a dos manos" : `Equipar en ${ETIQUETAS_MANO[mano].toLowerCase()}` }));
 }
@@ -9455,14 +9612,14 @@ function opcionesEquipar(objeto, origen) {
 /* Equipar intercambiando (zona segura o base): confirma si se quita algo más que lo sustituido directamente o si algo
    no cabe en el inventario y va al baúl */
 async function equiparConIntercambio(origen, indice, opcion) {
-    const objeto = (origen === "baul" ? personaje.baul : personaje.inventario)[indice];
+    const objeto = (origen === "baul" ? personaje.baul : origen === "botin" ? personaje.botin : personaje.inventario)[indice];
     if (!objeto) return;
     const plan = planIntercambio(personaje, origen, indice, opcion.destino);
     if (plan.motivo) return mostrarPopupInfo(escaparHtml(`No se puede: ${objeto.nombre}`), [escaparHtml(plan.motivo)]);
     const nombre = (r) => nombreDeEquipo(equipoEnRanura(personaje, r));
     const extra = plan.quitar.filter(r => r !== plan.ranura);
     if (extra.length || plan.alBaul.length) {
-        const destino = origen === "baul" ? "al baúl" : "al inventario";
+        const destino = origen === "baul" ? "al baúl" : origen === "botin" ? "al botín" : "al inventario";
         const texto = [
             `Para equipar ${objeto.nombre} te quitas: ${plan.quitar.map(nombre).join(", ")}. Va${plan.quitar.length === 1 ? "" : "n"} ${destino}.`,
             plan.alBaul.length ? `No cabe${plan.alBaul.length === 1 ? "" : "n"} en el inventario y va${plan.alBaul.length === 1 ? "" : "n"} al baúl: ${plan.alBaul.map(nombre).join(", ")}.` : ""
@@ -9875,7 +10032,9 @@ function confirmarDescarte(objeto) {
 
 /* indice: el del inventario o una referencia { origen: "cinturon", ranura, indice } (objetoEn de objetos.js) */
 function ejecutarUso(indice, opcion) {
-    if (opcion.accion === "equipar" && opcion.intercambio) return equiparConIntercambio(opcion.origen, indice, opcion);
+    if (opcion.accion === "equipar" && opcion.intercambio) {
+        return equiparConIntercambio(opcion.origen, typeof indice === "object" ? indice.indice : indice, opcion);
+    }
     const objeto = objetoEn(personaje, indice);
     const gastar = gastarAccionesOConfirmar;
     let titulo = objeto.nombre;
@@ -10913,7 +11072,9 @@ document.addEventListener("DOMContentLoaded", () => {
         leerPersonaje: leerPersonajeDeInstancia,
         conPersonaje: conPersonajeDeInstancia,
         // Lo recibido va al botín: se abre si es el personaje de la ficha (cuando se cierre la ventana del trueque)
-        abrirBotin: abrirBotinDe
+        abrirBotin: abrirBotinDe,
+        // Personajes de esta pestaña (trueque local entre ellos): los del máster de la sesión, o el jugador y su mascota
+        propios: () => (MODO_MASTER ? idsEnSesion().map(id => `m-${id}`) : [instanciaEmisora()])
     });
     // Creación de objetos por profesión (interfazCreacion.js): el jugador pide, el máster crea y envía
     inicializarCreacion({

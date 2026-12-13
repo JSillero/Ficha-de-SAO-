@@ -1,9 +1,9 @@
 /* Recompensas del máster (#modalRecompensasMaster, solo en modo máster; también en modo lectura, es .ventana-master).
  * El máster elige a quién (uno o varios personajes: los de la sala, o sin sala los de su sesión) y qué: EXP, Cor,
- * desbloqueos de arte y objetos (del compendio de objetos comunes, también los ocultos, o creados con #modalCrearObjeto
+ * desbloqueos de arte, PA y PV (sin pasar de su máximo) y objetos (del compendio de objetos comunes, también los ocultos, o creados con #modalCrearObjeto
  * sobre un pj falso). Cada destinatario recibe la recompensa entera.
  * Enviar: los personajes del máster se la aplican aquí (no reciben sus propios eventos); para los demás va un solo
- * evento privado "recompensa" ({ para: PARA_TODOS, destinatarios, exp, cor, desbloqueos, objetos }) que aplica la
+ * evento privado "recompensa" ({ para: PARA_TODOS, destinatarios, exp, cor, desbloqueos, pa, pv, objetos }) que aplica la
  * pestaña de cada destinatario (aplicarRecompensa en interfaz.js: los objetos, a su botín, que se abre solo).
  * El borrador se conserva al cerrar la ventana sin enviar.
  * ctx (inicializarRecompensas, desde interfaz.js): candidatos() → [{ instancia, nombre }], preseleccion() → instancia
@@ -18,6 +18,7 @@ import { abrirCompendioParaElegir } from "./interfazCompendioObjetos.js";
 import { prepararFormularioSao, ponerResumen, actualizarPaso } from "./formularioSao.js";
 
 export const MAX_OBJETOS_RECOMPENSA = 50;
+export const MAX_PA_PV = 1000;
 const MAX_CANTIDAD = 99;
 
 let ctx = null;
@@ -27,7 +28,7 @@ const modal = () => bootstrap.Modal.getOrCreateInstance(ventana());
 
 let borrador = nuevoBorrador();
 function nuevoBorrador() {
-    return { para: new Set(), exp: 0, cor: 0, desbloqueos: 0, objetos: [] };
+    return { para: new Set(), exp: 0, cor: 0, desbloqueos: 0, pa: 0, pv: 0, objetos: [] };
 }
 
 const entero = (valor, max) => Math.max(0, Math.min(max, Math.floor(Number(valor) || 0)));
@@ -49,6 +50,8 @@ function textoResumen() {
     if (borrador.exp) partes.push(`+${borrador.exp} EXP`);
     if (borrador.cor) partes.push(`${borrador.cor} Cor`);
     if (borrador.desbloqueos) partes.push(`${borrador.desbloqueos} desbloqueo${borrador.desbloqueos === 1 ? "" : "s"} de arte`);
+    if (borrador.pa) partes.push(`+${borrador.pa} PA`);
+    if (borrador.pv) partes.push(`+${borrador.pv} PV`);
     const unidades = borrador.objetos.reduce((n, o) => n + (o.cantidad || 1), 0);
     if (unidades) partes.push(`${unidades} objeto${unidades === 1 ? "" : "s"}`);
     const n = borrador.para.size;
@@ -91,7 +94,7 @@ function pintarObjetos() {
 function pintarResumen() {
     el("resumenRecompensa").textContent = textoResumen();
     const motivo = !borrador.para.size ? "Elige a quién darla"
-        : !(borrador.exp || borrador.cor || borrador.desbloqueos || borrador.objetos.length) ? "La recompensa está vacía" : "";
+        : !(borrador.exp || borrador.cor || borrador.desbloqueos || borrador.pa || borrador.pv || borrador.objetos.length) ? "La recompensa está vacía" : "";
     const enviar = el("btnEnviarRecompensa");
     enviar.disabled = Boolean(motivo);
     enviar.title = motivo || "Enviar";
@@ -102,7 +105,9 @@ function pintar() {
     el("expRecompensa").value = borrador.exp;
     el("corRecompensa").value = borrador.cor;
     el("desbloqueosRecompensa").value = borrador.desbloqueos;
-    ["expRecompensa", "corRecompensa", "desbloqueosRecompensa"].forEach(id => actualizarPaso(el(id)));
+    el("paRecompensa").value = borrador.pa;
+    el("pvRecompensa").value = borrador.pv;
+    ["expRecompensa", "corRecompensa", "desbloqueosRecompensa", "paRecompensa", "pvRecompensa"].forEach(id => actualizarPaso(el(id)));
     pintarDestinatarios();
     pintarObjetos();
     pintarResumen();
@@ -142,7 +147,7 @@ async function enviar() {
     const destinatarios = [...borrador.para];
     if (!destinatarios.length) return;
     const datos = {
-        exp: borrador.exp, cor: borrador.cor, desbloqueos: borrador.desbloqueos,
+        exp: borrador.exp, cor: borrador.cor, desbloqueos: borrador.desbloqueos, pa: borrador.pa, pv: borrador.pv,
         objetos: borrador.objetos.map(o => structuredClone(o))
     };
     // Compartir EXP (onírica): los compañeros elegidos por los destinatarios reciben también la EXP
@@ -182,9 +187,11 @@ export function inicializarRecompensas(contexto) {
         borrador.exp = entero(el("expRecompensa").value, 1e7);
         borrador.cor = entero(el("corRecompensa").value, 1e7);
         borrador.desbloqueos = entero(el("desbloqueosRecompensa").value, 20);
+        borrador.pa = entero(el("paRecompensa").value, MAX_PA_PV);
+        borrador.pv = entero(el("pvRecompensa").value, MAX_PA_PV);
         pintarResumen();
     };
-    ["expRecompensa", "corRecompensa", "desbloqueosRecompensa"].forEach(id => {
+    ["expRecompensa", "corRecompensa", "desbloqueosRecompensa", "paRecompensa", "pvRecompensa"].forEach(id => {
         el(id).addEventListener("input", leerNumeros);
         el(id).addEventListener("change", () => { leerNumeros(); pintar(); });
     });
