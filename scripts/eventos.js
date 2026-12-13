@@ -278,7 +278,7 @@ function pintarEvento(evento, propio, idAutorPropio = null) {
  * separado (la armadura y las resistencias se restan en cada golpe). El clic no cierra el pop-up y cada
  * golpe solo se puede recibir una vez. Quién aplica el daño lo decide la interfaz (setAplicadorDanno). */
 
-/* aplicar(golpe, { autor, titulo, tirada }) → true si se ha aplicado (false: p. ej. en zona segura) */
+/* aplicar(golpe, { autor, titulo, tirada }) → promesa: true si se ha aplicado (false: p. ej. en zona segura) */
 let aplicadorDanno = null;
 
 export function setAplicadorDanno(aplicar) {
@@ -342,9 +342,10 @@ function hacerGolpesAplicables(popup, evento, autor, idAutorPropio = null) {
         bloque.insertAdjacentHTML("beforeend", `<div class="popup-aplicar">Clic para recibir este golpe</div>`);
         const aviso = bloque.querySelector(".popup-aplicar");
         const textoRecibidos = () => `✓ Recibido por ${[...recibidoPor.values()].join(", ")}`;
-        const aplicar = (e) => {
+        let aplicando = false; // puede estar preguntando: no se recibe dos veces
+        const aplicar = async (e) => {
             e.stopPropagation(); // no cierra el pop-up
-            if (bloque.classList.contains("aplicado") || bloque.classList.contains("cogido")) return;
+            if (aplicando || bloque.classList.contains("aplicado") || bloque.classList.contains("cogido")) return;
             const idActual = varios ? String(origen.idPersonaje() ?? "") : "";
             const nombreActual = String(valor(origen.personaje) || "tu personaje");
             if (varios && recibidoPor.has(idActual)) {
@@ -358,7 +359,12 @@ function hacerGolpesAplicables(popup, evento, autor, idAutorPropio = null) {
             // origen: quién ha dado el golpe (para saber quién mata a un NPC del máster)
             // idPersonaje: en un pop-up propio del máster, su personaje que lo emitió
             const quien = { jugador: evento.jugador ?? null, instancia: evento.instancia ?? null, nombre: autor, idPersonaje: idAutorPropio };
-            if (!aplicadorDanno(golpe, { autor, titulo: evento.datos?.titulo ?? "", tirada, origen: quien, objetivo })) return;
+            aplicando = true;
+            try {
+                if (!(await aplicadorDanno(golpe, { autor, titulo: evento.datos?.titulo ?? "", tirada, origen: quien, objetivo }))) return;
+            } finally {
+                aplicando = false;
+            }
             if (varios) {
                 // Sigue pulsable para otro personaje
                 recibidoPor.set(idActual, nombreActual);
@@ -538,7 +544,7 @@ function pintarLista({ titulo = "", subtitulo = "", lineas = [] }) {
  * ofrece qué a quién; solo el destinatario tiene el botón para consumirlo (gasta su boca). Si el pop-up se cierra
  * sin consumir, se pierde, así que al destinatario le sale como tirada (no se cierra solo mientras haya 2 o menos). */
 
-/* consumir(objeto, { autor }) → true si se ha consumido */
+/* consumir(objeto, { autor }) → promesa: true si se ha consumido */
 let consumidorOferta = null;
 
 export function setConsumidorOferta(consumir) {
@@ -563,11 +569,17 @@ function hacerOfertaConsumible(popup, evento, autor) {
         ? `<button type="button" class="btn-consumir-oferta" title="Va a tu inventario (lo que no cabe se pierde)">Coger</button>`
         : `<button type="button" class="btn-consumir-oferta" title="Gasta la acción de la boca">${verbo} (acción de boca)</button>`);
     const boton = popup.querySelector(".btn-consumir-oferta");
-    boton.addEventListener("click", (e) => {
+    boton.addEventListener("click", async (e) => {
         e.stopPropagation(); // no cierra el pop-up
         if (boton.disabled) return;
-        if (!consumidorOferta(evento.datos.objeto, { autor, para: evento.datos.para, coger })) return;
-        boton.disabled = true;
+        boton.disabled = true; // puede estar preguntando: no se consume dos veces
+        let consumida = false;
+        try {
+            consumida = await consumidorOferta(evento.datos.objeto, { autor, para: evento.datos.para, coger });
+        } finally {
+            boton.disabled = consumida;
+        }
+        if (!consumida) return;
         boton.textContent = coger ? "✓ Cogido" : "✓ Consumida";
     });
 }

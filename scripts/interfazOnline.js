@@ -623,7 +623,7 @@ function inicializarSala() {
         reproducir("click");
         entrar(() => servicio.entrarSala(codigo));
     });
-    el("listaJugadoresSala").addEventListener("click", (e) => {
+    el("listaJugadoresSala").addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         if (!boton) return;
         reproducir("click");
@@ -645,7 +645,7 @@ function inicializarSala() {
         if (boton.dataset.accion === "ocultar") {
             operar("avisoSala", () => servicio.cambiarOculto(jugador, nombre, !boton.dataset.oculto));
         } else if (boton.dataset.accion === "echar") {
-            if (!confirm(`¿Echar a ${nombre} de la sala? Podrá volver a entrar.`)) return;
+            if (!(await ctx.confirmar({ titulo: "Echar de la sala", texto: `¿Echar a ${nombre} de la sala? Podrá volver a entrar.` }))) return;
             operar("avisoSala", () => servicio.expulsar(jugador));
         }
     });
@@ -676,7 +676,10 @@ export async function guardarEnNube() {
         // Ficha que no viene de la nube: si ya hay uno con el mismo nombre, se puede guardar encima
         if (!id) {
             const mismo = (await servicio.listarPersonajes()).find(p => p.nombre === pj.nombre);
-            if (mismo && confirm(`Ya tienes un personaje llamado "${pj.nombre}" en la nube. ¿Guardar encima?\n\nCancelar lo guarda como uno nuevo.`)) {
+            if (mismo && await ctx.confirmar({
+                titulo: "Guardar en la nube",
+                texto: `Ya tienes un personaje llamado "${pj.nombre}" en la nube. ¿Guardar encima? Si no, se guarda como uno nuevo.`
+            })) {
                 id = mismo.id;
             }
         }
@@ -752,7 +755,7 @@ async function pintarPersonajesNube() {
 }
 
 function inicializarPersonajesNube() {
-    el("listaPersonajesNube").addEventListener("click", (e) => {
+    el("listaPersonajesNube").addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         const fila = boton?.closest("[data-id]");
         if (!fila) return;
@@ -762,7 +765,10 @@ function inicializarPersonajesNube() {
 
         if (boton.dataset.accion === "cargar") {
             // En modo máster no se pierde nada: el cargado se añade a sus personajes (o sustituye al mismo)
-            if (!ctx.modoMaster && ctx.hayCambiosSinGuardar() && !confirm("La ficha actual tiene cambios sin guardar. ¿Cargar otro personaje y perderlos?")) return;
+            if (!ctx.modoMaster && ctx.hayCambiosSinGuardar() && !(await ctx.confirmar({
+                titulo: "Cargar de la nube",
+                texto: "La ficha actual tiene cambios sin guardar. ¿Cargar otro personaje y perderlos?"
+            }))) return;
             operar("avisoPersonajesNube", async () => {
                 const { json, instancia } = await servicio.leerPersonajeNube(id);
                 // Antes de cargar, para que el personaje entre con la instancia de la nube (y siga en su grupo)
@@ -779,7 +785,7 @@ function inicializarPersonajesNube() {
                 if (!ctx.modoMaster) await usarInstanciaDelPersonaje();
             });
         } else if (boton.dataset.accion === "borrar") {
-            if (!confirm(`¿Borrar ${nombre} de la nube? No se puede deshacer.`)) return;
+            if (!(await ctx.confirmar({ titulo: "Borrar de la nube", texto: `¿Borrar ${nombre} de la nube? No se puede deshacer.` }))) return;
             operar("avisoPersonajesNube", async () => {
                 await servicio.borrarPersonaje(id);
                 if (id === idPersonajeNube) cambiarIdNube(null);
@@ -957,13 +963,15 @@ function responderSolicitud(aceptar) {
 }
 
 function inicializarSocial() {
-    el("listaAmigos").addEventListener("click", (e) => {
+    el("listaAmigos").addEventListener("click", async (e) => {
         const fila = e.target.closest('button[data-accion="quitar"]')?.closest("[data-index]");
         if (!fila) return;
         reproducir("click");
         const amigo = ctx.personaje().amigos[Number(fila.dataset.index)];
-        if (!amigo || !confirm(`¿Quitar a ${amigo.nombre} de tus amigos?`)) return;
-        ctx.personaje().amigos.splice(Number(fila.dataset.index), 1);
+        if (!amigo || !(await ctx.confirmar({ titulo: "Quitar amigo", texto: `¿Quitar a ${amigo.nombre} de tus amigos?` }))) return;
+        const indice = ctx.personaje().amigos.indexOf(amigo);
+        if (indice < 0) return;
+        ctx.personaje().amigos.splice(indice, 1);
         ctx.actualizar();
         pintarAmigos();
     });
@@ -1127,7 +1135,7 @@ export async function salirPorMuerte(instancia, { salirDeSala = true } = {}) {
 }
 
 export async function salirGrupo() {
-    if (!confirm("¿Salir del grupo?")) return;
+    if (!(await ctx.confirmar({ titulo: "Salir del grupo", texto: "¿Salir del grupo?" }))) return;
     try {
         await servicio.salirDeGrupo();
         ctx.aviso("Grupo", ["Has salido del grupo."]);
@@ -1688,7 +1696,7 @@ export function comprobarPlegadoHud(hud) {
 const comprobarPlegadoGrupo = () => comprobarPlegadoHud(el("hudGrupo"));
 
 function inicializarGrupo() {
-    el("listaGrupo").addEventListener("click", (e) => {
+    el("listaGrupo").addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         if (!boton) return;
         reproducir("click");
@@ -1697,7 +1705,7 @@ function inicializarGrupo() {
         if (accion === "crear") {
             operar("avisoGrupo", () => servicio.crearGrupo());
         } else if (accion === "salir") {
-            if (confirm("¿Salir del grupo?")) operar("avisoGrupo", () => servicio.salirDeGrupo());
+            if (await ctx.confirmar({ titulo: "Salir del grupo", texto: "¿Salir del grupo?" })) operar("avisoGrupo", () => servicio.salirDeGrupo());
         } else if (accion === "ficha" && fila) {
             // Se cierra el grupo (Bootstrap no apila ventanas) y se abre la ficha
             const instancia = fila.dataset.instancia;
@@ -1706,7 +1714,7 @@ function inicializarGrupo() {
             bootstrap.Modal.getOrCreateInstance(modalGrupo).hide();
         } else if (accion === "echar" && fila) {
             const nombre = fila.querySelector(".nombre-online").firstChild.textContent.trim();
-            if (confirm(`¿Echar a ${nombre} del grupo?`)) operar("avisoGrupo", () => servicio.echarDeGrupo(fila.dataset.instancia));
+            if (await ctx.confirmar({ titulo: "Echar del grupo", texto: `¿Echar a ${nombre} del grupo?` })) operar("avisoGrupo", () => servicio.echarDeGrupo(fila.dataset.instancia));
         }
     });
 

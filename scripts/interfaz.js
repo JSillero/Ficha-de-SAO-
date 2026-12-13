@@ -2556,7 +2556,7 @@ document.getElementById('fileInput').addEventListener('change', function (event)
 
         reader.readAsText(file);  // Read the file as a text string
     } else {
-        alert('Elije un archivo adecuado');
+        mostrarPopupInfo("No se puede cargar", ["Elige un archivo adecuado."]);
     }
 });
 
@@ -3079,7 +3079,7 @@ function inicializarEquipamiento() {
 
         if (select) {
             select.dataset.valorActual = select.value;
-            select.addEventListener("change", (e) => {
+            select.addEventListener("change", async (e) => {
                 const nuevoTipo = e.target.value;
                 const valorAnterior = e.target.dataset.valorActual || "";
 
@@ -3092,7 +3092,7 @@ function inicializarEquipamiento() {
                     // Validación de armas a dos manos: solo permitir si no hay nada en la otra mano
                     if (TIPOS_DOS_MANOS.includes(nuevoTipo)) {
                         if (otraManoOcupada) {
-                            alert("Solo puedes equipar un equipamiento a dos manos si no hay nada en la otra mano.");
+                            mostrarPopupInfo("No se puede equipar", ["Solo puedes equipar un equipamiento a dos manos si no hay nada en la otra mano."]);
                             e.target.value = valorAnterior;
                             return;
                         }
@@ -3101,7 +3101,7 @@ function inicializarEquipamiento() {
                     // Validación de estoque: solo se puede equipar si la otra mano está vacía o tiene un escudo
                     if (nuevoTipo === "estoque") {
                         if (otraManoOcupada && otroTipo !== "escudo") {
-                            alert("El estoque solo se puede equipar si la otra mano está vacía o tiene un escudo.");
+                            mostrarPopupInfo("No se puede equipar", ["El estoque solo se puede equipar si la otra mano está vacía o tiene un escudo."]);
                             e.target.value = valorAnterior;
                             return;
                         }
@@ -3109,7 +3109,7 @@ function inicializarEquipamiento() {
 
                     // Validación si la otra mano ya tiene un estoque: la mano actual solo puede ser vacía o escudo
                     if (otroTipo === "estoque" && nuevoTipo !== "" && nuevoTipo !== "escudo") {
-                        alert("Con un estoque equipado en la otra mano, solo puedes equipar un escudo o dejar la mano vacía.");
+                        mostrarPopupInfo("No se puede equipar", ["Con un estoque equipado en la otra mano, solo puedes equipar un escudo o dejar la mano vacía."]);
                         e.target.value = valorAnterior;
                         return;
                     }
@@ -3124,7 +3124,7 @@ function inicializarEquipamiento() {
                     };
                     if (modalInstance) {
                         modalInstance.show();
-                    } else if (confirm("Al cambiar el tipo de equipamiento se borrará el contenido actual asignado a este espacio. ¿Deseas continuar?")) {
+                    } else if (await confirmarSao({ titulo: "Cambiar tipo de equipamiento", texto: "Al cambiar el tipo de equipamiento se borrará el contenido actual asignado a este espacio. ¿Deseas continuar?" })) {
                         limpiarContenidoEquipamiento(propEquipo);
                         e.target.dataset.valorActual = nuevoTipo;
                         personaje[propEquipo].tipo = nuevoTipo;
@@ -3362,7 +3362,7 @@ function inicializarRecargar() {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); elegir(e.target.closest(".fila-municion")); }
     });
     modalEl.addEventListener("hidden.bs.modal", () => { recarga = null; });
-    document.getElementById("btnAceptarRecargar").addEventListener("click", () => {
+    document.getElementById("btnAceptarRecargar").addEventListener("click", async () => {
         if (!recarga) return;
         const aviso = document.getElementById("avisoRecargar");
         if (recarga.indice === null) {
@@ -3373,7 +3373,7 @@ function inicializarRecargar() {
         reproducir("click");
         const { ranura, indice } = recarga;
         const cantidad = Number(document.getElementById("cantidadRecargar").value) || 0;
-        const { resultado, fallo } = conEmbriaguez("ataque", () => recargarArma(personaje, ranura, indice, cantidad, gastarAccionesOConfirmar));
+        const { resultado, fallo } = await conEmbriaguez("ataque", () => recargarArma(personaje, ranura, indice, cantidad, gastarAccionesOConfirmar));
         bootstrap.Modal.getOrCreateInstance(modalEl).hide();
         actualizarTodo();
         if (!fallo) mostrarPopupInfo(resultado.ok ? "Recargado" : "No se puede recargar", resultado.resumen.map(escaparHtml));
@@ -3890,13 +3890,18 @@ function pintarDescripcionEquipo(parrafo, item) {
 const ETIQUETAS_MANO = { manoIzquierda: "Mano izquierda", manoDerecha: "Mano derecha" };
 
 /* Gasta las acciones necesarias ("todas" = el turno entero); si no se puede, pregunta si hacerlo
-   igualmente (p. ej. una reacción o una excepción del máster) */
+   igualmente (p. ej. una reacción o una excepción del máster). Es síncrona (la llaman los módulos de reglas): deja la
+   pregunta apuntada y devuelve false; conEmbriaguez pregunta y repite la acción, así que siempre se llama dentro de él */
+let preguntaSinAcciones = null; // { titulo, texto } de la acción en curso
+let hacerSinAcciones = false;   // ya se ha aceptado hacerla igualmente
 function gastarAccionesOConfirmar(partes, descripcion) {
-    if (!(partes === "todas" ? gastarTodas(personaje) : gastarVarias(personaje, partes))) {
-        const motivo = estaIncapacitado(personaje)
+    if (!(partes === "todas" ? gastarTodas(personaje) : gastarVarias(personaje, partes)) && !hacerSinAcciones) {
+        const incapacitado = estaIncapacitado(personaje);
+        const motivo = incapacitado
             ? "No puedes actuar (paralizado o dormido)."
             : "No te quedan acciones para hacerlo.";
-        if (!confirm(`${motivo}\n¿${descripcion} igualmente?`)) return false;
+        preguntaSinAcciones = { titulo: incapacitado ? "No puedes actuar" : "Sin acciones", texto: `${motivo} ¿${descripcion} igualmente?` };
+        return false;
     }
     // Borracho: la acción se gasta pero sale mal (devuelve false y quien llama no hace nada más)
     return !fallaPorEmbriaguez(descripcion);
@@ -3929,17 +3934,27 @@ function fallaPorEmbriaguez(descripcion, categoria = categoriaAccion) {
     return true;
 }
 
-/* Ejecuta una acción del apartado indicado y dice si ha fallado por la embriaguez */
-function conEmbriaguez(categoria, accion) {
-    falloEmbriaguez = false;
-    categoriaAccion = categoria;
-    try {
-        const resultado = accion();
-        return { resultado, fallo: falloEmbriaguez };
-    } finally {
+/* Ejecuta una acción del apartado indicado y dice si ha fallado por la embriaguez. Si no quedan acciones, pregunta y, si
+   se acepta, la ejecuta otra vez desde el principio: la acción no puede cambiar nada antes de gastar */
+async function conEmbriaguez(categoria, accion) {
+    const intentar = (sinAcciones) => {
         falloEmbriaguez = false;
-        categoriaAccion = "general";
-    }
+        categoriaAccion = categoria;
+        preguntaSinAcciones = null;
+        hacerSinAcciones = sinAcciones;
+        try {
+            const resultado = accion();
+            return { resultado, fallo: falloEmbriaguez, pregunta: preguntaSinAcciones };
+        } finally {
+            falloEmbriaguez = false;
+            categoriaAccion = "general";
+            preguntaSinAcciones = null;
+            hacerSinAcciones = false;
+        }
+    };
+    const intento = intentar(false);
+    if (!intento.pregunta || !(await confirmarSaoYVolver(intento.pregunta))) return intento;
+    return intentar(true);
 }
 
 /* Acciones que gasta usar lo que hay en una mano (en un NPC, las de su parte; npc.js) */
@@ -3974,12 +3989,12 @@ function usarEquipo(propEquipo) {
 
 /* Tocar un instrumento (instrumentos.js): tirada de Carisma + Inteligencia (dado medio, alto a dos manos) para
    convencer hasta `objetivos` objetivos a la vez. Gasta las acciones de sus manos; la resolución la lleva el máster */
-function tocarInstrumento(item, partes, subtitulo) {
+async function tocarInstrumento(item, partes, subtitulo) {
     const contexto = contextoInstrumento(personaje, item.tipo);
     const { modos, criticoFacil } = obtenerConfiguracionTirada(contexto);
     const tirada = prepararInstrumento(personaje, item, modos);
     if (!tirada) return;
-    const { resultado: tocado } = conEmbriaguez("general", () => gastarAccionesOConfirmar(partes, `Tocar ${tirada.nombre}`));
+    const { resultado: tocado } = await conEmbriaguez("general", () => gastarAccionesOConfirmar(partes, `Tocar ${tirada.nombre}`));
     if (!tocado) { actualizarTodo(); return; } // borracho o sin acciones
     ejecutarTirada({
         nombreAccion: tirada.nombre,
@@ -4007,11 +4022,11 @@ const MANOS_PUNO = ["manoIzquierda", "manoDerecha"];
 
 /* Tirada y daño de un ataque sin arma, gastando esas acciones (la embriaguez puede hacerlo fallar). Un puñetazo suelta
    toda la energía de Sacro de su mano (golpeConEnergia), que se pierde aunque falle */
-function atacarSinArma(tipo, partes, subtitulo, mano = null) {
+async function atacarSinArma(tipo, partes, subtitulo, mano = null) {
     const { criticoFacil, modos } = obtenerConfiguracionTirada(contextoAtaque(tipo));
     const ataque = prepararAtaqueSinArma(personaje, tipo, modos);
     if (!ataque) return;
-    const { resultado: atacado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, tipo === "patada" ? "Dar una patada" : "Dar un puñetazo"));
+    const { resultado: atacado } = await conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, tipo === "patada" ? "Dar una patada" : "Dar un puñetazo"));
     if (!atacado) { actualizarTodo(); return; } // borracho o sin acciones
     ejecutarTirada({
         nombreAccion: ataque.nombre,
@@ -4084,11 +4099,12 @@ document.getElementById("divEquipamiento")?.addEventListener("click", (e) => {
 });
 
 const nuevoIdUnico = () => globalThis.crypto?.randomUUID?.() ?? `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-function ofrecerEnergia(mano) {
+async function ofrecerEnergia(mano) {
     const energia = energiaEnMano(personaje, mano);
     if (!energia) return;
     const descripcion = `Ofrecer ${describirEnergia(energia)}`;
-    if (!gastarAccionesOConfirmar(partesDeMano(mano, false), descripcion)) { actualizarTodo(); return; }
+    const { resultado: ofrecida } = await conEmbriaguez("general", () => gastarAccionesOConfirmar(partesDeMano(mano, false), descripcion));
+    if (!ofrecida) { actualizarTodo(); return; }
     mostrarPopupDanno({
         titulo: `${personaje.nombre || "Alguien"} ofrece energía`,
         subtitulo: `${describirEnergia(energia)} · ${ETIQUETAS_MANO[mano]}`,
@@ -4152,7 +4168,7 @@ function usarEquipoParte(id) {
 }
 
 /* Usa un escudo (lo activa o lo guarda) o ataca con un arma, gastando esas acciones */
-function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) {
+async function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) {
     const arma = ARMAS[item?.tipo];
     if (!arma) return;
     const nombre = item.nombre?.trim() || arma.etiqueta;
@@ -4164,7 +4180,7 @@ function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) {
         } else {
             const inhabilitado = motivoEscudoInhabilitado(personaje, item, "levantar");
             if (inhabilitado) return mostrarPopupInfo("No se puede", [escaparHtml(inhabilitado)]);
-            const { resultado: usado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Usar ${nombre}`));
+            const { resultado: usado } = await conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Usar ${nombre}`));
             if (!usado) { actualizarTodo(); return; } // borracho: la acción se ha gastado igual
             item.enUso = true;
         }
@@ -4176,7 +4192,7 @@ function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) {
     const { criticoFacil } = obtenerConfiguracionTirada(contexto);
     const ataque = preparar();
     if (!ataque) return;
-    const { resultado: atacado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Atacar con ${nombre}`));
+    const { resultado: atacado } = await conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Atacar con ${nombre}`));
     if (!atacado) { actualizarTodo(); return; } // borracho: la acción se ha gastado igual
 
     ejecutarTirada({
@@ -4201,7 +4217,7 @@ function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) {
 /* Disparar un arma de fuego (armasFuego.js) de una mano o de una parte de un NPC ("parte:<id>"): gasta las acciones de
    las manos del arma y hace hasta `disparos` disparos, uno por bala, cada uno con su tirada y su pop-up. Disparar
    saca del sigilo, sin bonus. Los golpes llevan armaFuego (no cuentan para la notoriedad ni dan recompensa al matar) */
-function dispararArma(ranura, subtitulo) {
+async function dispararArma(ranura, subtitulo) {
     const item = equipoDeRanura(personaje, ranura);
     const motivo = motivoNoDisparar(personaje, ranura);
     if (motivo) {
@@ -4211,7 +4227,7 @@ function dispararArma(ranura, subtitulo) {
     const nombre = nombreArmaFuego(item);
     const { modos, criticoFacil } = obtenerConfiguracionTirada(contextoAtaque(item.tipo));
     if (!prepararDisparo(personaje, item, modos)) return;
-    const { resultado: disparado } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partesDeArmaFuego(personaje, ranura), `Disparar ${nombre}`));
+    const { resultado: disparado } = await conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partesDeArmaFuego(personaje, ranura), `Disparar ${nombre}`));
     if (!disparado) { actualizarTodo(); return; } // borracho: la acción se ha gastado igual, pero no sale ninguna bala
     if (personaje.enSigilo) salirDeSigilo(personaje);
     const total = disparosPosibles(personaje, item);
@@ -4240,7 +4256,7 @@ function dispararArma(ranura, subtitulo) {
 /* Lanzar una lanza o un cuchillo: misma tirada que el ataque, daño con el bonificador a distancia.
    Gasta la acción de esa mano (las dos si es a dos manos); el arma sale de la mano a personaje.armasLanzadas
    y se recoge con su icono junto al título de Equipamiento (pintarArmasLanzadas). */
-function lanzarEquipo(propEquipo) {
+async function lanzarEquipo(propEquipo) {
     const item = personaje[propEquipo];
     const arma = ARMAS[item?.tipo];
     const motivo = motivoNoLanzar(personaje, propEquipo);
@@ -4253,7 +4269,7 @@ function lanzarEquipo(propEquipo) {
     const ataque = prepararAtaque(personaje, propEquipo, modos);
     if (!ataque) return;
     const partes = partesDeMano(propEquipo, arma.manos === 2);
-    const { resultado: lanzado, fallo } = conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Lanzar ${nombre}`));
+    const { resultado: lanzado, fallo } = await conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Lanzar ${nombre}`));
     // Borracho: la acción se ha gastado, pero el arma no sale de la mano
     if (!lanzado || fallo) { actualizarTodo(); return; }
 
@@ -4321,23 +4337,23 @@ function pintarArmasLanzadas() {
 }
 
 function inicializarArmasLanzadas() {
-    document.getElementById("armasLanzadas").addEventListener("click", (e) => {
+    document.getElementById("armasLanzadas").addEventListener("click", async (e) => {
         const boton = e.target.closest(".btn-recoger-arma");
         if (!boton) return;
         reproducir("click");
         const indice = Number(boton.dataset.index);
-        const { resultado, fallo } = conEmbriaguez("equipo", () => recogerArma(personaje, indice, gastarAccionesOConfirmar));
+        const { resultado, fallo } = await conEmbriaguez("equipo", () => recogerArma(personaje, indice, gastarAccionesOConfirmar));
         actualizarTodo();
         if (!fallo && !resultado.ok) mostrarPopupInfo("No se puede recoger", resultado.resumen.map(escaparHtml));
     });
 }
 
 /** Antes de un descanso: si hay armas lanzadas sin recoger, avisa de que se pierden. false = no descansar */
-function confirmarPerderArmasLanzadas() {
+async function confirmarPerderArmasLanzadas() {
     const armas = personaje.armasLanzadas;
     if (!armas.length) return true;
     const nombres = armas.map(({ equipo }) => equipo.nombre?.trim() || ARMAS[equipo.tipo].etiqueta).join(", ");
-    return confirm(`Si descansas sin recogerlas, pierdes: ${nombres}. ¿Descansar igualmente?`);
+    return confirmarSao({ titulo: "Armas sin recoger", texto: `Si descansas sin recogerlas, pierdes: ${nombres}. ¿Descansar igualmente?` });
 }
 
 /* Botón Guardar de cada tarjeta: lleva lo equipado al inventario */
@@ -4357,9 +4373,9 @@ function actualizarBotonGuardar(boton, ranura) {
     boton.classList.toggle("sin-accion", Boolean(motivo));
 }
 
-function guardarEnInventario(ranura) {
+async function guardarEnInventario(ranura) {
     reproducir("click");
-    const { resultado, fallo } = conEmbriaguez("equipo", () => guardarEquipado(personaje, ranura, gastarAccionesOConfirmar));
+    const { resultado, fallo } = await conEmbriaguez("equipo", () => guardarEquipado(personaje, ranura, gastarAccionesOConfirmar));
     actualizarTodo();
     if (fallo) return;
     mostrarPopupInfo(resultado.ok ? "Guardado en el inventario" : "No se puede guardar", resultado.resumen.map(escaparHtml));
@@ -4644,11 +4660,11 @@ function pintarHabilidadesReliquia() {
     });
 }
 
-function usarHabilidad(ranura, indice) {
+async function usarHabilidad(ranura, indice) {
     const equipo = equipoDeRanura(personaje, ranura);
     const habilidad = equipo?.reliquia?.habilidades?.[indice];
     if (!habilidad) return;
-    const { resultado, fallo } = conEmbriaguez("general", () => usarHabilidadReliquia(personaje, ranura, indice, gastarAccionesOConfirmar));
+    const { resultado, fallo } = await conEmbriaguez("general", () => usarHabilidadReliquia(personaje, ranura, indice, gastarAccionesOConfirmar));
     actualizarTodo();
     if (fallo) return;
     const nombre = habilidad.nombre.trim() || "Habilidad";
@@ -4751,12 +4767,12 @@ function pintarEfectosEquipo() {
     });
 }
 
-function usarEfecto(ranura, indice) {
+async function usarEfecto(ranura, indice) {
     const efecto = equipoDeRanura(personaje, ranura)?.efectos?.[indice];
     if (!efecto) return;
     // Los que no gastan acción no pasan por gastarAccionesOConfirmar: la embriaguez se tira aparte
     const sinAcciones = partesDeEfecto(personaje, ranura).length === 0;
-    const { resultado, fallo } = conEmbriaguez("arte", () => {
+    const { resultado, fallo } = await conEmbriaguez("arte", () => {
         const usado = usarEfectoEquipo(personaje, ranura, indice, gastarAccionesOConfirmar);
         if (usado.ok && sinAcciones) fallaPorEmbriaguez(`Usar ${efecto.nombre}`);
         return usado;
@@ -5521,12 +5537,12 @@ function ponerIconoBoton(boton, icono) {
 
 function inicializarTurno() {
     // El botón de turno cambia según la zona: Play, descanso corto o descanso largo
-    document.getElementById("btnIniciarTurno").addEventListener("click", () => {
+    document.getElementById("btnIniciarTurno").addEventListener("click", async () => {
         reproducir("click");
         const boton = BOTON_TURNO_POR_ZONA[personaje.zona] ?? BOTON_TURNO_POR_ZONA.noSegura;
         // Descansar con armas lanzadas sin recoger las pierde: se pide confirmación
         const esDescanso = boton.accion === descansoCorto || boton.accion === descansoLargo;
-        if (esDescanso && !confirmarPerderArmasLanzadas()) return;
+        if (esDescanso && !(await confirmarPerderArmasLanzadas())) return;
         // Esperando a que el máster resuelva su magia: no sigue con su turno (13-sacro.md §6.4)
         if (boton.accion === iniciarTurno && personaje.hechizo) {
             mostrarPopupInfo("Esperando al máster", [escaparHtml("Tienes una petición de magia sin resolver. Espera al máster o cancélala desde la ventana de Sacro.")]);
@@ -5593,7 +5609,7 @@ function inicializarTurno() {
         }
         const modoArmadura = modoSigiloPorArmadura(tipoArmaduraDe(personaje));
         if (modoArmadura === null) {
-            alert("Con armadura pesada no se puede entrar en sigilo.");
+            mostrarPopupInfo("No se puede", ["Con armadura pesada no se puede entrar en sigilo."]);
             return;
         }
         if (!puedeEntrarEnSigilo(personaje)) return;
@@ -6070,7 +6086,7 @@ const ELEMENTOS_DANNO = ["fuego", "electricidad", "hielo", "luz", "oscuridad"];
 
 /* Golpe de otro jugador recibido al pulsar su pop-up (eventos.js). Cada golpe va por separado: el físico
    resta la armadura y cada elemento su resistencia, igual que con el botón Daño. Devuelve si se aplicó. */
-function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, objetivo = null }) {
+async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, objetivo = null }) {
     // Golpe con objetivo (transfusión) para otro personaje del máster que no está en la ficha: se le aplica a él
     const idObjetivo = idDeInstancia(objetivo);
     if (idObjetivo && !esElDeLaFicha(idObjetivo)) return recibirTransfusionFuera(golpe, objetivo, { autor, titulo, tirada, origen });
@@ -6106,7 +6122,7 @@ function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, obje
     const defensa = Number(personaje.defensa) || 0;
     const soloEscudo = !soloCura && soloInhabilitaEscudo(personaje, efecto, tirada);
     if (!soloEscudo && tirada !== null && tirada < defensa
-        && !confirm(`La tirada de ${autor} (${tirada}) no llega a tu Defensa (${defensa}): este golpe no debería darte.\n\n¿Recibirlo igualmente?`)) {
+        && !(await confirmarSao({ titulo: "No llega a tu Defensa", texto: `La tirada de ${autor} (${tirada}) no llega a tu Defensa (${defensa}): este golpe no debería darte. ¿Recibirlo igualmente?` }))) {
         return false;
     }
     const cantidad = (valor) => Math.max(0, Math.floor(Number(valor) || 0));
@@ -6363,7 +6379,7 @@ function avisarTransfusion(para, perdidos, quien) {
 
 /* Modo máster: transfusión (quitar PV o la cura de "dar") recibida por uno de sus personajes que no está en la ficha.
    Mismas comprobaciones que recibirGolpe, pero sobre ese personaje (conPersonajeDeInstancia lo guarda y publica) */
-function recibirTransfusionFuera(golpe, instancia, { autor, titulo, tirada, origen }) {
+async function recibirTransfusionFuera(golpe, instancia, { autor, titulo, tirada, origen }) {
     const pj = leerPersonajeDeInstancia(instancia);
     if (!pj || pj === personaje) {
         mostrarPopupInfo("No se puede", ["No se encuentra el personaje que lo recibe."]);
@@ -6376,9 +6392,7 @@ function recibirTransfusionFuera(golpe, instancia, { autor, titulo, tirada, orig
     }
     const defensa = Number(pj.defensa) || 0;
     if (tirada !== null && tirada < defensa
-        && !confirm(`La tirada de ${autor} (${tirada}) no llega a la Defensa de ${nombre} (${defensa}): no debería darle.
-
-¿Recibirlo igualmente?`)) {
+        && !(await confirmarSao({ titulo: "No llega a la Defensa", texto: `La tirada de ${autor} (${tirada}) no llega a la Defensa de ${nombre} (${defensa}): no debería darle. ¿Recibirlo igualmente?` }))) {
         return false;
     }
     const efecto = golpe.efecto && typeof golpe.efecto === "object" ? golpe.efecto : null;
@@ -6420,7 +6434,7 @@ function recibirTransfusionFuera(golpe, instancia, { autor, titulo, tirada, orig
 setGolpesPropiosAplicables(() => MODO_MASTER || (!lectura && mascotaInvocada(duenoActual()) >= 0));
 
 /* Comida o poción que te ofrece otro jugador (pop-up "oferta"): gasta la boca y avisa a toda la sala */
-function consumirOferta(datosObjeto, { autor, para, coger = false }) {
+async function consumirOferta(datosObjeto, { autor, para, coger = false }) {
     if (coger) return cogerOfrecido(datosObjeto, { autor, para });
     // Modo máster: si va a otro de sus personajes, se le aplica a ese (gasta su boca) y se guarda en local
     if (!esElDeLaFicha(idDeInstancia(para))) {
@@ -6438,7 +6452,7 @@ function consumirOferta(datosObjeto, { autor, para, coger = false }) {
         });
         return true;
     }
-    const { resultado, fallo } = conEmbriaguez("objeto", () => consumirOfrecido(personaje, datosObjeto, gastarAccionesOConfirmar));
+    const { resultado, fallo } = await conEmbriaguez("objeto", () => consumirOfrecido(personaje, datosObjeto, gastarAccionesOConfirmar));
     actualizarTodo();
     if (fallo) return true; // la oferta se pierde: se la ha tirado por encima
     if (!resultado.ok) {
@@ -7066,7 +7080,7 @@ async function alPulsarArte(e) {
             // Las artes que no gastan acciones (combo, uso "ninguna"...) no pasan por gastarAccionesOConfirmar:
             // la embriaguez se tira aparte, después de gastar los PA (se pierden, como las acciones de las demás)
             const sinAcciones = partesDeArte(personaje, arte).length === 0;
-            const { resultado, fallo } = conEmbriaguez("arte", () => {
+            const { resultado, fallo } = await conEmbriaguez("arte", () => {
                 const usado = usarArte(personaje, arte, gastarAccionesOConfirmar);
                 if (usado.ok && sinAcciones) fallaPorEmbriaguez(`Usar ${arte.nombre}`);
                 return usado;
@@ -7508,6 +7522,18 @@ function confirmarSao({ titulo = "Confirmar", texto }) {
         if (origen && origen !== modalEl) ventanaConfirmar.abrirDesde(origen);
         else bootstrap.Modal.getOrCreateInstance(modalEl).show();
     });
+}
+
+/** Como confirmarSao, pero espera a que la ventana de origen termine de volver: Bootstrap ignora hide() mientras se abre,
+ *  y quien pregunta puede querer cerrarla después (el tope es por si no vuelve) */
+async function confirmarSaoYVolver(pregunta) {
+    const origen = document.querySelector(".modal.show");
+    const ok = await confirmarSao(pregunta);
+    if (origen) await new Promise(resolve => {
+        origen.addEventListener("shown.bs.modal", resolve, { once: true });
+        setTimeout(resolve, 1000);
+    });
+    return ok;
 }
 
 /* Crear o editar un arte ______________________________________________________ */
@@ -8422,9 +8448,11 @@ function inicializarOpciones() {
                     const pregunta = hayCambiosSinGuardar
                         ? "La ficha actual tiene cambios sin guardar. ¿Empezar una ficha nueva y perderlos?"
                         : "¿Empezar una ficha nueva? La actual se quitará de la pantalla.";
-                    if (!confirm(pregunta)) break;
-                    cargarFicha(JSON.parse(new PJ().toJSONString()));
-                    setIdPersonajeNube(null);
+                    confirmarSao({ titulo: "Nueva ficha", texto: pregunta }).then(ok => {
+                        if (!ok) return;
+                        cargarFicha(JSON.parse(new PJ().toJSONString()));
+                        setIdPersonajeNube(null);
+                    });
                     break;
                 }
                 case "exportarMaster":
@@ -9824,8 +9852,8 @@ function actualizarCinturon() {
 }
 
 /* Mete una unidad en el cinturón desde el inventario o el baúl */
-function meterEnElCinturon(origen, indice) {
-    const { resultado, fallo } = conEmbriaguez("objeto", () => meterEnCinturon(personaje, origen, indice, gastarAccionesOConfirmar));
+async function meterEnElCinturon(origen, indice) {
+    const { resultado, fallo } = await conEmbriaguez("objeto", () => meterEnCinturon(personaje, origen, indice, gastarAccionesOConfirmar));
     actualizarTodo();
     if (!fallo && resultado && !resultado.ok) mostrarPopupInfo("No se puede", resultado.resumen.map(escaparHtml));
 }
@@ -9844,7 +9872,7 @@ function inicializarCinturon() {
         const clave = `${ranura}:${indice}`;
         switch (boton.dataset.accion) {
             case "sacar": {
-                const { resultado, fallo } = conEmbriaguez("objeto", () => sacarDeCinturon(personaje, ranura, indice, gastarAccionesOConfirmar));
+                const { resultado, fallo } = await conEmbriaguez("objeto", () => sacarDeCinturon(personaje, ranura, indice, gastarAccionesOConfirmar));
                 if (!fallo && resultado && !resultado.ok) mostrarPopupInfo("No se puede", resultado.resumen.map(escaparHtml));
                 break;
             }
@@ -9974,7 +10002,7 @@ function inicializarObjetosClave() {
         reproducir("click");
         abrirEditorObjetoClave(null);
     });
-    listaObjetosClaveEl.addEventListener("click", (e) => {
+    listaObjetosClaveEl.addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         const indice = Number(boton?.closest(".fila-objeto")?.dataset.index);
         const objeto = personaje.objetosClave[indice];
@@ -9982,7 +10010,7 @@ function inicializarObjetosClave() {
         reproducir("click");
         if (boton.dataset.accion === "invocarMascota" || boton.dataset.accion === "guardarMascota") {
             const invocando = boton.dataset.accion === "invocarMascota";
-            const { resultado, fallo } = conEmbriaguez("objeto", () => (invocando ? invocarMascota : guardarMascota)(personaje, indice, gastarAccionesOConfirmar));
+            const { resultado, fallo } = await conEmbriaguez("objeto", () => (invocando ? invocarMascota : guardarMascota)(personaje, indice, gastarAccionesOConfirmar));
             if (fallo) return actualizarTodo();
             if (!resultado.ok) mostrarPopupInfo("Mascota", resultado.resumen.map(escaparHtml));
             else emitirEvento("objeto", { titulo: objeto.nombre, subtitulo: invocando ? "Invoca a su mascota" : "Guarda a su mascota", lineas: resultado.resumen });
@@ -9992,7 +10020,9 @@ function inicializarObjetosClave() {
         if (esCristalMascota(objeto)) return; // los cristales no se editan ni se descartan
         if (boton.dataset.accion === "editar") {
             abrirEditorObjetoClave(indice);
-        } else if (boton.dataset.accion === "descartar" && confirm(`¿Descartar ${objeto.nombre}? Se pierde.`)) {
+        } else if (boton.dataset.accion === "descartar") {
+            const ok = await confirmarSao({ titulo: "Descartar", texto: `¿Descartar ${objeto.nombre}? Se pierde.` });
+            if (!ok || personaje.objetosClave[indice] !== objeto) return;
             personaje.objetosClave.splice(indice, 1);
             actualizarTodo();
         }
@@ -10026,12 +10056,12 @@ function inicializarCor() {
 }
 
 /* Pregunta antes de descartar la última unidad de un hueco */
-function confirmarDescarte(objeto) {
-    return objeto.cantidad > 1 || confirm(`¿Descartar ${objeto.nombre}? Es la última unidad.`);
+async function confirmarDescarte(objeto) {
+    return objeto.cantidad > 1 || confirmarSao({ titulo: "Descartar", texto: `¿Descartar ${objeto.nombre}? Es la última unidad.` });
 }
 
 /* indice: el del inventario o una referencia { origen: "cinturon", ranura, indice } (objetoEn de objetos.js) */
-function ejecutarUso(indice, opcion) {
+async function ejecutarUso(indice, opcion) {
     if (opcion.accion === "equipar" && opcion.intercambio) {
         return equiparConIntercambio(opcion.origen, typeof indice === "object" ? indice.indice : indice, opcion);
     }
@@ -10041,7 +10071,7 @@ function ejecutarUso(indice, opcion) {
     // Apartado de los mensajes de borracho: equipar es equipo, lanzar una arrojadiza es un ataque
     const categoria = { equipar: "equipo", lanzar: "ataque" }[opcion.accion] ?? "objeto";
 
-    const { resultado, fallo } = conEmbriaguez(categoria, () => {
+    const { resultado, fallo } = await conEmbriaguez(categoria, () => {
         let resultado;
         switch (opcion.accion) {
             case "comer":
@@ -10126,7 +10156,7 @@ function lanzar(objeto, mano) {
 }
 
 function inicializarObjetos() {
-    listaInventarioEl.addEventListener("click", (e) => {
+    listaInventarioEl.addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         const fila = boton?.closest(".fila-objeto");
         if (!fila) return;
@@ -10142,7 +10172,7 @@ function inicializarObjetos() {
                 if (baulAccesible(personaje)) transferirABaul(personaje, indice);
                 break;
             case "descartar":
-                if (!confirmarDescarte(objeto)) return;
+                if (!(await confirmarDescarte(objeto)) || personaje.inventario[indice] !== objeto) return;
                 descartar(personaje.inventario, indice, true);
                 break;
             case "cinturon": return meterEnElCinturon("inventario", indice);
@@ -10162,7 +10192,7 @@ function inicializarObjetos() {
         actualizarTodo();
     });
 
-    listaBaulEl.addEventListener("click", (e) => {
+    listaBaulEl.addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         const fila = boton?.closest(".fila-objeto");
         if (!fila) return;
@@ -10179,7 +10209,7 @@ function inicializarObjetos() {
             if (!resultado.ok) mostrarPopupInfo("Inventario lleno", resultado.resumen);
         }
         if (boton.dataset.accion === "descartar") {
-            if (!confirmarDescarte(objeto)) return;
+            if (!(await confirmarDescarte(objeto)) || personaje.baul[indice] !== objeto) return;
             descartar(personaje.baul, indice, false);
         }
         // Equipar desde el baúl (en la base, intercambiando)
@@ -10883,9 +10913,9 @@ function inicializarDebug() {
         },
         // Energía de Sacro en una mano sin la ventana de magia (hasta que exista), p. ej.
         // fichaDebug.guardarEnergia("manoIzquierda", ["termika", "termika", "hela"]): gasta la boca y los PV de generar
-        guardarEnergia: (mano, elementos) => {
+        guardarEnergia: async (mano, elementos) => {
             const dedos = (elementos ?? []).slice(0, DEDOS_MANO).map((elemento, i) => ({ id: `${mano}-${i}`, elemento, origen: "generar" }));
-            const resultado = guardarEnMano(personaje, mano, dedos, gastarAccionesOConfirmar);
+            const { resultado } = await conEmbriaguez("general", () => guardarEnMano(personaje, mano, dedos, gastarAccionesOConfirmar));
             actualizarTodo();
             return resultado.resumen.join(" · ");
         },
@@ -11235,7 +11265,7 @@ document.addEventListener("DOMContentLoaded", () => {
         personaje: () => personaje,
         cargarFicha,
         marcarGuardado,
-        confirmar: confirmarSao,
+        confirmar: confirmarSaoYVolver,
         master: MODO_MASTER ? { pendientesDeNube: pendientesMasterDeNube, marcarSubido: marcarSubidoMaster, proveedorSala: proveedorSalaMaster } : null,
         alCambiarEstadosSala: () => actualizarHudMaster(),
         hayCambiosSinGuardar: () => { comprobarCambios(); return hayCambiosSinGuardar; },

@@ -311,7 +311,7 @@ async function guardar(mano) {
     const deMano = lista().filter(d => parteDeDedo(d.id) === mano);
     const robos = await confirmarRobos(deMano);
     if (!robos.ok) return fallarRobo(robos, deMano);
-    const { resultado, fallo } = ctx.conEmbriaguez("objeto", () => guardarEnMano(p, mano, cargarDedos(deMano), ctx.gastar));
+    const { resultado, fallo } = await ctx.conEmbriaguez("objeto", () => guardarEnMano(p, mano, cargarDedos(deMano), ctx.gastar));
     if (fallo || !resultado.ok) robos.deshacer();
     if (fallo) { dedos.clear(); ctx.actualizarTodo(); return pintar(); }
     mensaje = resultado.resumen.join(" · ");
@@ -340,7 +340,7 @@ async function llenar() {
     const cristal = destino.cristal.objeto;
     const robos = await confirmarRobos(puestos);
     if (!robos.ok) return fallarRobo(robos, puestos);
-    const { resultado: gastado, fallo } = ctx.conEmbriaguez("objeto", () => ctx.gastar(["cabeza"], `Llenar ${cristal.nombre}`));
+    const { resultado: gastado, fallo } = await ctx.conEmbriaguez("objeto", () => ctx.gastar(["cabeza"], `Llenar ${cristal.nombre}`));
     if (fallo || !gastado) {
         robos.deshacer();
         mensaje = fallo ? "" : "Sin acción de boca.";
@@ -783,7 +783,7 @@ export function abrirTransfusion(mano) {
     bootstrap.Modal.getOrCreateInstance(ventanaTransfusion()).show();
 }
 
-function ejecutarTransfusion() {
+async function ejecutarTransfusion() {
     const p = pj();
     const s = pintarTransfusion();
     if (s.motivo) return;
@@ -794,7 +794,7 @@ function ejecutarTransfusion() {
     // Una mano: la del botón o, con un arma a dos manos, la de las dos que tenga la acción (manoParaTransfusion)
     const partes = MODOS_TRANSFUSION[modo].manos === 2 ? ["cabeza", "izquierda", "derecha"]
         : ["cabeza", manoParaTransfusion(p) === "manoIzquierda" ? "izquierda" : "derecha"];
-    const { resultado: gastado, fallo } = ctx.conEmbriaguez("arte", () => ctx.gastar(partes, "Transfusión"));
+    const { resultado: gastado, fallo } = await ctx.conEmbriaguez("arte", () => ctx.gastar(partes, "Transfusión"));
     bootstrap.Modal.getInstance(ventanaTransfusion())?.hide();
     if (fallo || !gastado) return ctx.actualizarTodo();
     ctx.reproducir("click");
@@ -923,7 +923,7 @@ export async function aplicarResultadoHechizo(instancia, datosBrutos) {
     }
     // Acciones: en el personaje de la ficha, con la confirmación de siempre si no le quedan
     const partes = partesHechizo(hechizo.dedos);
-    if (!instancia) ctx.gastar(partes.length > 3 ? "todas" : partes, "Lanzar la magia");
+    if (!instancia) await ctx.conEmbriaguez("general", () => ctx.gastar(partes.length > 3 ? "todas" : partes, "Lanzar la magia"));
     else ctx.conPersonaje(instancia, x => gastarHechizo(x, partes));
     const lineas = [];
     ctx.conPersonaje(instancia, x => {
@@ -1135,6 +1135,7 @@ export function inicializarSacro(contexto) {
     // Cerrar la ventana es como "Quitar todo": al volver a abrirla no hay nada en los dedos
     modal.addEventListener("hidden.bs.modal", () => {
         if (conservarAlCerrar) { conservarAlCerrar = false; return; }
+        if (modal.dataset.haciaHija) return; // solo se oculta para preguntar (confirmarSao) y vuelve
         dedos.clear();
         dedoElegido = null;
         mensaje = "";
