@@ -607,7 +607,7 @@ function aplicarEfectoPocion(pj, pocion) {
  * @returns {string[]} resumen
  */
 /* Escudos que lleva (manos y, en un NPC, sus otras partes) */
-function escudosDe(pj) {
+export function escudosDe(pj) {
     return [pj.manoIzquierda, pj.manoDerecha, ...equiposDePartes(pj)].filter(equipo => ARMAS[equipo?.tipo]?.escudo);
 }
 
@@ -619,22 +619,6 @@ export const defensaSinEscudo = (pj) => (Number(pj.defensa) || 0) - (Number(pj.g
 
 /* Estados de un efecto de golpe que se aplican antes del daño (rotura y escudo inhabilitado) */
 const ESTADOS_PREVIOS = ["rotura", "escudoInhabilitado"];
-
-/** ¿El golpe trae Escudo inhabilitado (de un arma, arte o arrojadiza)? */
-export function efectoInhabilitaEscudo(efecto) {
-    if (!efecto || typeof efecto !== "object") return false;
-    const lista = [...(Array.isArray(efecto.estados) ? efecto.estados : []), ...(Array.isArray(efecto.estadosObjeto) ? efecto.estadosObjeto : [])];
-    return lista.some(datos => datos?.clave === "escudoInhabilitado" && !datos.quitar);
-}
-
-/**
- * ¿El golpe solo inhabilita el escudo? Trae Escudo inhabilitado, el escudo está levantado y la tirada no llega a la
- * Defensa con escudo pero sí a la Defensa sin él: el escudo lo para (no hace daño) pero recibe el estado.
- */
-export function soloInhabilitaEscudo(pj, efecto, tirada = null) {
-    return tirada !== null && efectoInhabilitaEscudo(efecto) && escudoLevantado(pj) && !esPesadilla(pj)
-        && Number(tirada) < (Number(pj.defensa) || 0) && Number(tirada) >= defensaSinEscudo(pj);
-}
 
 /* Potencia de Escudo inhabilitado que tiene (0 si no lo tiene) */
 const potenciaEscudoInhabilitado = (pj) => Math.max(0, Number(pj.estados?.escudoInhabilitado?.valor) || 0);
@@ -674,11 +658,11 @@ export function motivoEscudoInhabilitado(pj, equipo, accion = "guardar") {
  * Efectos de un golpe que van antes de su daño: la rotura de armadura (su sobrante entra como daño y el golpe
  * ya usa la armadura rota) y el escudo inhabilitado: con el escudo levantado resta su potencia a la Defensa del
  * escudo y lo que la supera es daño físico extra; sin escudo levantado, toda la potencia es daño físico extra.
- * Con soloEscudo (el escudo ha parado el golpe, soloInhabilitaEscudo) solo se aplica el estado, sin rotura ni daño.
+ * Con soloEscudo (el escudo ha parado el golpe, bloquearConEscudo de escudo.js) solo se aplica el estado, sin rotura ni daño.
  * Devuelve el resumen, el daño físico extra (lo suma quien recibe al físico del golpe) y el efecto sin ellos.
  * @param {{ soloEscudo?: boolean, multiplicador?: number, notaMultiplicador?: string }} opciones
  */
-export function aplicarEfectosPrevios(pj, efecto, { tirada: _tirada = null, soloEscudo = false, ...opcionesDanno } = {}) {
+export function aplicarEfectosPrevios(pj, efecto, { soloEscudo = false, ...opcionesDanno } = {}) {
     if (!efecto || typeof efecto !== "object") return { resumen: [], efecto, dannoExtra: 0 };
     const esPrevio = (datos) => ESTADOS_PREVIOS.includes(datos?.clave) && !datos.quitar;
     const deArma = (Array.isArray(efecto.estados) ? efecto.estados : []).slice(0, MAX_ESTADOS_AL_ACERTAR * 2);

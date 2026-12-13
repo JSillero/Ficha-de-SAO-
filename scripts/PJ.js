@@ -67,7 +67,7 @@ const CAMPOS_SIMPLES = [
     'fortaleza', 'reflejos', 'voluntad', 'inteligencia',
     ...HABILIDADES_LISTA,
     'puntosArte', 'vida',
-    'numeroAcciones', 'izquierda', 'derecha', 'cabeza', 'pies', 'reaccionGuardada',
+    'numeroAcciones', 'izquierda', 'derecha', 'cabeza', 'pies', 'reaccionGuardada', 'devuelveDanno',
     'enSigilo', 'valorSigilo',
     'comidaActiva', 'tipoProfesion', 'esUnderworld', 'protagonista', 'zona', 'cor', 'puntosEgo', 'nombreReal',
     'esNpc', 'esJefe', 'esPesadilla', 'esMascota', 'nivelesPendientes', 'permitirTrueque', 'neutral', 'noConvencible', 'notoriedad', 'alertaSistema', 'idPlantilla', 'underworldHabilitado', 'habilidadesUnderworld', 'alertaSistemaBotin',
@@ -155,6 +155,7 @@ export default class PJ {
         this.cabeza = true; //Boolean
         this.pies = true; //Boolean
         this.reaccionGuardada = false; // se ha reservado una acción como reacción
+        this.devuelveDanno = ""; // arte usada que devuelve lo que bloquee el escudo hasta el siguiente turno (escudo.js)
 
         /* Sigilo */
         this.enSigilo = false;
@@ -585,6 +586,7 @@ export default class PJ {
         }
         this.idPersonaje = String(this.idPersonaje || porDefecto.idPersonaje).slice(0, 60);
         if (!ZONAS[this.zona]) this.zona = ZONA_POR_DEFECTO;
+        this.devuelveDanno = String(this.devuelveDanno || "").slice(0, 80);
         this.permitirTrueque = this.permitirTrueque === true;
         this.neutral = this.neutral === true;
         this.noConvencible = this.esNpc === true && this.noConvencible === true;

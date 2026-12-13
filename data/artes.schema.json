@@ -209,6 +209,17 @@
         "golpes": { "description": "Activas: ataques separados que hace al usarla (cada uno con su daño). Con ambasManos alternan arma derecha e izquierda.", "type": "integer", "minimum": 1, "default": 1 },
         "haceDanno": { "description": "Activas: false = solo muestra la descripción.", "type": "boolean", "default": true },
         "atraviesaArmadura": { "description": "Activas con daño físico: la armadura de quien recibe el golpe no reduce su daño físico (las resistencias elementales sí cuentan).", "type": "boolean", "default": false },
+        "imbloqueable": { "description": "Activas con daño: no se puede parar con un arte que bloquee artes.", "type": "boolean", "default": false },
+        "bloqueaArte": { "description": "Activas de escudo: al pulsar el daño de un arte cuerpo a cuerpo se puede usar para pararla entera (scripts/escudo.js).", "type": "boolean", "default": false },
+        "devuelveDanno": { "description": "Activas de escudo: hasta el siguiente turno, el daño que bloquee el escudo vuelve a quien ataca, sin poder bloquearse.", "type": "boolean", "default": false },
+        "alBloquear": {
+          "description": "Pasivas de escudo: saltan al bloquear (avisan con su descripción y su apoyo). Se omite o null si no.",
+          "oneOf": [{ "type": "null" }, {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": { "probabilidad": { "type": "integer", "minimum": 1, "maximum": 100, "default": 100 } }
+          }]
+        },
         "estadosAlAcertar": {
           "description": "Activas: estados que provoca cada golpe al acertar, cada uno con su probabilidad (estadosAlAcertar.js).",
           "type": "array",

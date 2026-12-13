@@ -5,8 +5,9 @@
 import PJ, { ESTADOS_LISTA, HABILIDADES_UNDERWORLD, HABILIDADES_LISTA } from "./PJ.js";
 import Equipamiento, { esArmaFuego } from "./equipamiento.js";
 import Modificador, { TURNOS_PERMANENTE } from "./modificador.js";
-import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado, soloInhabilitaEscudo } from "./objetos.js";
+import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado } from "./objetos.js";
 import { cargarEfectos } from "./efectosEquipo.js";
+import { puedeBloquear, bloquearConEscudo, levantarEscudo, golpeDeArteBloqueable, artesParaBloquear, bloquearArte, pasivasAlBloquear, golpeDevuelto } from "./escudo.js";
 import { setArtesPrestadas, artesPrestadas, duenoPrestadas, cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles, tirarDadoArte, arteConCara, calcularDannoArte } from "./artes.js";
 import { convertirEnJefe, copiarFase, aplicarFase, esJefe, faseActual, numeroFases } from "./jefes.js";
 import { limpiarPesadilla } from "./npc.js";
@@ -519,8 +520,8 @@ export function comprobarEfectosNuevos() {
     const golpeEscudo = (valor) => ({ nombre: "Prueba", pv: 0, estados: [{ clave: "escudoInhabilitado", valor, turnos: 3, probabilidad: 100 }] });
     pj = conEscudo(4);
     const defensaConEscudo = pj.defensa;
-    if (!soloInhabilitaEscudo(pj, golpeEscudo(2), defensaSinEscudo(pj)) || soloInhabilitaEscudo(pj, golpeEscudo(2), defensaConEscudo)
-        || soloInhabilitaEscudo(pj, golpeEscudo(2), defensaSinEscudo(pj) - 1)) fallos.push("soloInhabilitaEscudo no distingue las tres tiradas.");
+    if (!puedeBloquear(pj, defensaSinEscudo(pj)) || puedeBloquear(pj, defensaConEscudo) || puedeBloquear(pj, null)
+        || puedeBloquear(pj, defensaSinEscudo(pj) - 1)) fallos.push("puedeBloquear no distingue las tres tiradas.");
     let previo = aplicarEfectosPrevios(pj, golpeEscudo(2), { soloEscudo: true });
     if (previo.dannoExtra !== 0 || pj.getDefensaEscudos() !== 2 || !pj.manoIzquierda.enUso) fallos.push(`Escudo que para el golpe: extra ${previo.dannoExtra}, Defensa del escudo ${pj.getDefensaEscudos()} (esperado 0 y 2, levantado).`);
     if (!motivoEscudoInhabilitado(pj, pj.manoIzquierda, "guardar") || motivoEscudoInhabilitado(pj, pj.manoIzquierda, "levantar")) fallos.push("Inhabilitado: debe poder levantarse (aún da Defensa) y no guardarse.");
@@ -534,6 +535,93 @@ export function comprobarEfectosNuevos() {
     aplicarDanno(pj, 5, "fisico", { multiplicador: 2 });
     if (pj.vida !== 96) fallos.push(`Pesadilla ×2 con armadura 3 e impacto 5: PV ${pj.vida} (esperado 96).`);
     return fallos.map(f => `Efectos nuevos: ${f}`);
+}
+
+/* Bloquear con el escudo (escudo.js): bloqueos, dos escudos, artes que bloquean artes, pasivas y daño devuelto */
+export function comprobarEscudo() {
+    const fallos = [];
+    const exigir = (ok, texto) => { if (!ok) fallos.push(texto); };
+    const escudo = (tipo, defensa, extra = {}) => Object.assign(new Equipamiento("Escudo", "", tipo, 0, 0, 0), { defensa }, extra);
+    const nuevo = (izquierda, derecha = null) => {
+        const pj = new PJ();
+        pj.zona = "noSegura";
+        pj.puntosArte = 3;
+        pj.manoIzquierda = izquierda;
+        if (derecha) pj.manoDerecha = derecha;
+        pj.calcularCaracteristicas();
+        return pj;
+    };
+    const rompe = (valor) => ({ nombre: "Hacha", pv: 0, estados: [{ clave: "escudoInhabilitado", valor, turnos: 3, probabilidad: 100 }] });
+
+    // Normal: un bloqueo y se baja
+    let pj = nuevo(escudo("escudo", 4));
+    levantarEscudo(pj, pj.manoIzquierda);
+    const base = defensaSinEscudo(pj);
+    bloquearConEscudo(pj, null, base + 1);
+    exigir(!pj.manoIzquierda.enUso && pj.defensa === base, "Escudo normal: tiene que bajarse con un bloqueo.");
+    // Romper escudo al bloquear: se aplica el estado
+    levantarEscudo(pj, pj.manoIzquierda);
+    bloquearConEscudo(pj, rompe(2), base + 1);
+    exigir(Number(pj.estados.escudoInhabilitado?.valor) === 2, "Al bloquear no se aplica Escudo inhabilitado.");
+
+    // Grande: dos por defecto (también en fichas antiguas) y los que diga su campo
+    const antiguo = JSON.parse(JSON.stringify(escudo("gran_escudo", 6)));
+    delete antiguo.bloqueos; delete antiguo.bloqueosRestantes;
+    const ficha = new PJ();
+    ficha.cargarJSON({ ...JSON.parse(ficha.toJSONString()), manoIzquierda: antiguo });
+    levantarEscudo(ficha, ficha.manoIzquierda);
+    bloquearConEscudo(ficha, null, defensaSinEscudo(ficha));
+    exigir(ficha.manoIzquierda.enUso && ficha.manoIzquierda.bloqueosRestantes === 1, "Escudo grande: tras un bloqueo le queda uno.");
+    bloquearConEscudo(ficha, null, defensaSinEscudo(ficha));
+    exigir(!ficha.manoIzquierda.enUso, "Escudo grande: tras dos bloqueos se baja.");
+
+    // Dos escudos: gasta el de menor Defensa que baste; si ninguno basta solo, los dos
+    pj = nuevo(escudo("escudo", 2), escudo("escudo", 5));
+    const levantar = () => [pj.manoIzquierda, pj.manoDerecha].forEach(e => levantarEscudo(pj, e));
+    levantar();
+    bloquearConEscudo(pj, null, defensaSinEscudo(pj) + 1);
+    exigir(!pj.manoIzquierda.enUso && pj.manoDerecha.enUso, "Dos escudos: tiene que bajarse solo el de Defensa 2.");
+    levantar();
+    bloquearConEscudo(pj, null, defensaSinEscudo(pj) + 3);
+    exigir(pj.manoIzquierda.enUso && !pj.manoDerecha.enUso, "Dos escudos: tiene que bajarse solo el de Defensa 5.");
+    levantar();
+    bloquearConEscudo(pj, null, defensaSinEscudo(pj) + 6);
+    exigir(!pj.manoIzquierda.enUso && !pj.manoDerecha.enUso, "Dos escudos: si ninguno basta solo, se bajan los dos.");
+
+    // Artes: la copia antigua del catálogo recibe su campo; si se ha quitado, sigue quitado
+    const uso = { tipo: "arma", armas: ["escudo", "gran_escudo"] };
+    const datos = { id: "bloqueo", nombre: "Bloqueo", tipo: "activa", idCatalogo: "bloqueo-de-arte", equipada: true, requisitos: [], uso, costePA: 1, haceDanno: false };
+    const bloqueo = cargarArte(datos);
+    exigir(bloqueo.bloqueaArte === true, "Copia antigua de Bloqueo de arte sin bloqueaArte.");
+    exigir(cargarArte(JSON.parse(JSON.stringify(cargarArte({ ...datos, bloqueaArte: false })))).bloqueaArte === false, "bloqueaArte quitado vuelve al recargar.");
+    const golpe = { total: 5, arte: true, cuerpoACuerpo: true };
+    exigir(golpeDeArteBloqueable(golpe) && !golpeDeArteBloqueable({ ...golpe, imbloqueable: true }) && !golpeDeArteBloqueable({ total: 5 }), "golpeDeArteBloqueable.");
+    pj = nuevo(escudo("escudo", 4));
+    pj.artes = [bloqueo];
+    levantarEscudo(pj, pj.manoIzquierda);
+    let usada = bloquearArte(pj, bloqueo);
+    exigir(usada.ok && pj.puntosArte === 2 && !pj.manoIzquierda.enUso && pj.izquierda, "Bloquear arte con el escudo levantado: 1 PA y un bloqueo, sin acción.");
+    exigir(artesParaBloquear(pj).length === 1, "Con el escudo bajado y la acción del brazo se puede bloquear un arte.");
+    usada = bloquearArte(pj, bloqueo);
+    exigir(usada.ok && pj.puntosArte === 1 && !pj.izquierda, "Bloquear arte con el escudo bajado: gasta la acción del brazo.");
+    exigir(!artesParaBloquear(pj).length, "Sin acción ni escudo levantado no se puede bloquear un arte.");
+    levantarEscudo(pj, pj.manoIzquierda);
+    pj.puntosArte = 0;
+    exigir(!artesParaBloquear(pj).length, "Sin PA no se puede bloquear un arte.");
+
+    // Pasivas al bloquear y daño devuelto
+    const pegajoso = cargarArte({ id: "p", nombre: "Pegajoso", tipo: "pasiva", idCatalogo: "escudo-pegajoso", equipada: true, requisitos: [] });
+    pj.artes.push(pegajoso);
+    exigir(pasivasAlBloquear(pj, () => 0.32).length === 1 && !pasivasAlBloquear(pj, () => 0.34).length, "Escudo pegajoso: 33 %.");
+    const quien = { instancia: "x", nombre: "Atacante" };
+    const golpes = [{ total: 5, elemental: [{ tipo: "fuego", cantidad: 2 }] }, { total: 3, elemental: [{ tipo: "fuego", cantidad: 1 }] }];
+    exigir(golpeDevuelto(pj, golpes, quien) === null, "Sin Rebota rebota no se devuelve daño.");
+    pj.devuelveDanno = "Rebota rebota";
+    const devuelto = golpeDevuelto(pj, golpes, quien);
+    exigir(devuelto?.total === 8 && devuelto.elemental[0].cantidad === 3 && devuelto.objetivo === "x" && devuelto.imbloqueable, "Daño devuelto: 8 físico y 3 fuego para el atacante.");
+    iniciarTurno(pj);
+    exigir(pj.devuelveDanno === "", "Rebota rebota tiene que terminar al empezar el turno.");
+    return fallos.map(f => `Escudo: ${f}`);
 }
 
 export function comprobarPesadilla() {
@@ -841,7 +929,7 @@ export function ejecutarDebug(personaje, documento = document) {
     return {
         idaVueltaActual: actual.diferencias,
         idaVueltaPrueba: [...prueba.diferencias, ...npc.diferencias.map(d => `NPC: ${d}`), ...jefe.diferencias.map(d => `Jefe: ${d}`),
-            ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(), ...comprobarHemorragia(),
+            ...pesadilla.diferencias.map(d => `Pesadilla: ${d}`), ...comprobarPesadilla(), ...comprobarSacro(), ...comprobarEfectosNuevos(), ...comprobarEscudo(), ...comprobarHemorragia(),
             ...comprobarResistenciaPct(), ...comprobarVentajaModificadores(), ...comprobarDadoArte(), ...comprobarApoyo(),
             ...comprobarDificultad()],
         camposSinGuardar: [...new Set([...actual.sinGuardar, ...prueba.sinGuardar, ...npc.sinGuardar, ...jefe.sinGuardar, ...pesadilla.sinGuardar])],

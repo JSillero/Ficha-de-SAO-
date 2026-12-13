@@ -6,7 +6,7 @@
 // Ciclos de módulos: PJ.js importa este módulo y este importa zonas.js, objetos.js, ataque.js...
 // Es seguro porque nada de lo importado se usa al cargarse, solo dentro de funciones.
 
-import { ARMAS, TIPOS_DOS_MANOS, ELEMENTOS, cargarValoresElementales, tipoArmaduraDe } from "./equipamiento.js";
+import { ARMAS, TIPOS_DOS_MANOS, TIPOS_ESCUDO, TIPOS_ARMA_CAC, ELEMENTOS, cargarValoresElementales, tipoArmaduraDe } from "./equipamiento.js";
 import { MANOS, partesDeMano } from "./turno.js";
 import { esZonaSegura, MOTIVOS_ZONA } from "./zonas.js";
 import { gastarEstricto } from "./objetos.js";
@@ -176,6 +176,45 @@ export function cargarUso(datos) {
     return { tipo: "parte", parte };
 }
 
+/* Escudo (escudo.js): propiedades de las artes del catálogo que las tienen. Las copias de las fichas anteriores a estos
+   campos las reciben al cargar por su idCatalogo; si el jugador las quita, se guarda el valor apagado */
+const ESCUDO_CATALOGO = {
+    "bloqueo-de-arte": { bloqueaArte: true },
+    "rebota-rebota": { devuelveDanno: true },
+    "escudo-pegajoso": { alBloquear: { probabilidad: 33 } },
+    "golpe-horizontal": { imbloqueable: true },
+    "golpe-horizontal-pesado": { imbloqueable: true }
+};
+
+/* Campos de escudo de un arte, solo los que usa:
+   - bloqueaArte (activa): para un arte cuerpo a cuerpo al pulsar su daño.
+   - devuelveDanno (activa): hasta el siguiente turno, lo que bloquea el escudo vuelve al atacante.
+   - imbloqueable (activa): sus golpes no se pueden parar con un arte.
+   - alBloquear: { probabilidad } (pasiva): salta al bloquear con el escudo. */
+function cargarCamposEscudo(datos, tipo) {
+    const previos = ESCUDO_CATALOGO[datos.idCatalogo] ?? {};
+    const valor = (campo) => (datos[campo] === undefined ? previos[campo] : datos[campo]);
+    const campos = {};
+    if (tipo === "pasiva") {
+        const datosBloqueo = valor("alBloquear");
+        if (datosBloqueo && typeof datosBloqueo === "object") {
+            campos.alBloquear = { probabilidad: Math.max(1, Math.min(100, Math.round(Number(datosBloqueo.probabilidad) || 100))) };
+        } else if (previos.alBloquear) campos.alBloquear = null;
+        return campos;
+    }
+    for (const campo of ["bloqueaArte", "devuelveDanno", "imbloqueable"]) {
+        if (valor(campo) === true) campos[campo] = true;
+        else if (previos[campo]) campos[campo] = false;
+    }
+    return campos;
+}
+
+/** ¿Se usa con un escudo? (activas: su arma; pasivas: un requisito de escudo) */
+export function esArteDeEscudo(arte) {
+    if (arte?.tipo === "pasiva") return (arte.requisitos ?? []).some(req => req.tipo === "escudo");
+    return arte?.uso?.tipo === "arma" && arte.uso.armas.some(tipo => TIPOS_ESCUDO.includes(tipo));
+}
+
 /**
  * Arte normalizada (catálogo o ficha). Solo guarda los campos de su tipo:
  * las pasivas, modificadores; las activas, coste, uso y daño.
@@ -223,6 +262,7 @@ export function cargarArte(datos = {}) {
             dado: cargarDadoArte(datos.dado)
         });
     }
+    Object.assign(arte, cargarCamposEscudo(datos, tipo));
     // Apoyo (apoyo.js): mejoras o penalizaciones que se aplica quien pulsa el pop-up del arte (activas al usarlas,
     // pasivas al mostrarlas). Solo se guarda si tiene, así las artes antiguas no cambian
     const apoyo = cargarApoyo(datos.apoyo);
@@ -661,7 +701,11 @@ export function manoDeArte(pj, arte) {
     if (arte.uso?.tipo !== "arma") return null;
     if (pj.esNpc) {
         const ranuras = [...MANOS, ...partesExtra(pj).map(parte => `parte:${parte.id}`)]
-            .filter(ranura => esArmaDeAtaque(itemDeRanura(pj, ranura)));
+            .filter(ranura => {
+                const item = itemDeRanura(pj, ranura);
+                // Un escudo solo cuenta en las artes que se usan con él
+                return esArmaDeAtaque(item) || (TIPOS_ESCUDO.includes(item?.tipo) && arte.uso.armas.includes(item.tipo));
+            });
         if (arte.uso.ambasManos) return MANOS.every(mano => ranuras.includes(mano)) ? "manoDerecha" : null;
         return ranuras.find(ranura => arte.uso.armas.includes(itemDeRanura(pj, ranura).tipo)) ?? ranuras[0] ?? null;
     }
@@ -782,6 +826,12 @@ export function calcularDannoArte(pj, arte, mano = manoDeArte(pj, arte)) {
     return golpes;
 }
 
+/* ¿Golpea cuerpo a cuerpo? Con un arma de ese tipo o, sin arma, con los brazos o las piernas (una voz o un gesto no) */
+function esCuerpoACuerpo(pj, arte, mano) {
+    if (arte.uso.tipo === "arma") return TIPOS_ARMA_CAC.includes(itemDeRanura(pj, mano)?.tipo);
+    return ["izquierda", "derecha", "pies"].includes(arte.uso.parte);
+}
+
 /* Texto de lo que ha salido en el dado de un arte: "d4: 4 → 2 · Lanza láser: …" */
 function textoDado(arte, dado) {
     const tiradas = dado.tiradas.join(" → ");
@@ -792,13 +842,14 @@ function textoDado(arte, dado) {
 
 /**
  * Usa un arte activa: gasta las acciones (gastar(partes, descripcion), como los objetos) y los PA.
+ * @param {{ sinAccion?: boolean }} opciones sinAccion: no gasta acción (parar un arte con el escudo levantado)
  * @returns {{ ok: boolean, resumen: string[], danno?: object[]|null, arte?: object }} danno: un elemento por golpe
  */
-export function usarArte(pj, arte, gastar = gastarEstricto(pj)) {
+export function usarArte(pj, arte, gastar = gastarEstricto(pj), { sinAccion = false } = {}) {
     const motivo = motivoNoUsarArte(pj, arte);
     if (motivo) return { ok: false, resumen: [motivo] };
 
-    const partes = partesDeArte(pj, arte);
+    const partes = sinAccion ? [] : partesDeArte(pj, arte);
     if (partes.length && !gastar(partes, `Usar ${arte.nombre}`)) return { ok: false, resumen: ["Sin acciones para usarla."] };
 
     // Arte con dado: se tira antes de nada y la cara que sale decide lo que hace (arteConCara)
@@ -807,6 +858,12 @@ export function usarArte(pj, arte, gastar = gastarEstricto(pj)) {
 
     const mano = manoDeArte(pj, arte);
     const danno = arteUsada ? calcularDannoArte(pj, arteUsada, mano) : null;
+    // Para quien lo recibe (escudo.js): si lo puede parar con un arte
+    danno?.forEach(golpe => Object.assign(golpe, {
+        arte: true, cuerpoACuerpo: esCuerpoACuerpo(pj, arte, mano), ...(arte.imbloqueable ? { imbloqueable: true } : {})
+    }));
+    // Rebota rebota: hasta el siguiente turno, el escudo devuelve lo que bloquee
+    if (arte.devuelveDanno) pj.devuelveDanno = arte.nombre;
     // Como en un ataque normal, la poción aplicada a cada arma usada se gasta en su primer golpe
     if (danno && arteUsada.haceDanno) new Set(manosDeGolpes(pj, arteUsada, mano)).forEach(m => {
         const item = m ? itemDeRanura(pj, m) : null;

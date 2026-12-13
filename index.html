@@ -380,6 +380,11 @@
                                             <label>Defensa:</label>
                                             <input type="number" class="inputDefensaEquipo" min="0" value="0">
                                         </div>
+                                        <!-- Escudo grande (bloqueosEscudo): ataques que para antes de bajarse -->
+                                        <div class="campo-numero campo-bloqueos" title="Ataques que bloquea antes de bajarse" hidden>
+                                            <label>Bloqueos:</label>
+                                            <input type="number" class="inputBloqueosEquipo" min="1" max="20" value="2">
+                                        </div>
                                         <!-- Instrumento (instrumentos.js): objetivos a los que convence a la vez -->
                                         <div class="campo-numero campo-objetivos" hidden>
                                             <label>Objetivos:</label>
@@ -1943,6 +1948,12 @@
                                 <label class="ranura-etiqueta" for="objetoEquipoDefensa">Defensa</label>
                                 <input type="number" id="objetoEquipoDefensa" min="0" value="0">
                             </div>
+                            <!-- Solo escudo grande (actualizarCampos) -->
+                            <div class="ranura" data-equipo="gran_escudo" title="Ataques que bloquea antes de bajarse; al levantarlo los recupera">
+                                <span class="ranura-icono" data-icono="usarEscudo"></span>
+                                <label class="ranura-etiqueta" for="objetoBloqueos">Ataques que bloquea</label>
+                                <input type="number" id="objetoBloqueos" min="1" max="20" value="2">
+                            </div>
                             <div class="ranura" data-equipo="armadura">
                                 <span class="ranura-icono" data-icono="armadura"></span>
                                 <label class="ranura-etiqueta" for="objetoEquipoArmadura">Armadura</label>
@@ -2372,6 +2383,24 @@
         </div>
     </div>
 
+    <!-- Parar un arte con otra (elegirArteParaBloquear en interfaz.js) -->
+    <div class="modal fade modal-sao" id="modalBloquearArte" tabindex="-1" aria-labelledby="modalBloquearArteLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalBloquearArteLabel">¿Usar arte?</h5>
+                </div>
+                <div class="modal-body">
+                    <p id="textoBloquearArte" class="texto-solicitud"></p>
+                    <div class="lista-objetos lista-objetivo-carisma" id="listaBloquearArte"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade modal-sao" id="modalConfirmar" tabindex="-1" aria-labelledby="modalConfirmarLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -2581,6 +2610,33 @@
                             </div>
                         </details>
 
+                        <!-- Artes de escudo (escudo.js; mostrarCamposEscudo): activas que paran un arte o devuelven el daño, y
+                             pasivas que saltan al bloquear -->
+                        <div class="ranuras-dobles" id="ranurasEscudoActiva" hidden>
+                            <div class="ranura" title="Al pulsar el daño de un arte cuerpo a cuerpo, puedes usarla para parar el arte entera">
+                                <span class="ranura-icono" data-icono="escudo"></span>
+                                <label class="ranura-etiqueta" for="arteBloqueaArte">Bloquea artes</label>
+                                <input type="checkbox" id="arteBloqueaArte">
+                            </div>
+                            <div class="ranura" title="Hasta tu siguiente turno, el daño que bloquee tu escudo vuelve a quien te ataca">
+                                <span class="ranura-icono" data-icono="usarEscudo"></span>
+                                <label class="ranura-etiqueta" for="arteDevuelveDanno">Devuelve el daño bloqueado</label>
+                                <input type="checkbox" id="arteDevuelveDanno">
+                            </div>
+                        </div>
+                        <div class="ranuras-dobles" id="ranurasEscudoPasiva" hidden>
+                            <div class="ranura" title="Salta cada vez que bloqueas con el escudo: avisa con su descripción y su apoyo">
+                                <span class="ranura-icono" data-icono="escudo"></span>
+                                <label class="ranura-etiqueta" for="arteAlBloquear">Al bloquear</label>
+                                <input type="checkbox" id="arteAlBloquear">
+                            </div>
+                            <div class="ranura">
+                                <span class="ranura-icono" data-icono="dado"></span>
+                                <label class="ranura-etiqueta" for="arteAlBloquearProbabilidad">Probabilidad (%)</label>
+                                <input type="number" id="arteAlBloquearProbabilidad" min="1" max="100" value="100">
+                            </div>
+                        </div>
+
                         <!-- Activa: daño físico, daño elemental y efectos al acertar (estos dos cuentan aunque no haga daño físico) -->
                         <details class="ranura-desplegable" id="detallesDannoArte" data-tipo-arte="activa">
                             <summary><span class="ranura-icono" data-icono="fisico"></span><span class="ranura-etiqueta">Daño</span><span class="ranura-resumen"></span></summary>
@@ -2607,6 +2663,11 @@
                                     <span class="ranura-icono" data-icono="armadura"></span>
                                     <label class="ranura-etiqueta" for="arteAtraviesaArmadura">Atraviesa armadura</label>
                                     <input type="checkbox" id="arteAtraviesaArmadura">
+                                </div>
+                                <div class="ranura solo-arte" title="Quien lo recibe no puede pararlo con un arte que bloquee artes">
+                                    <span class="ranura-icono" data-icono="escudo"></span>
+                                    <label class="ranura-etiqueta" for="arteImbloqueable">No se puede bloquear</label>
+                                    <input type="checkbox" id="arteImbloqueable">
                                 </div>
                                 <p class="pista-form solo-efecto">En las manos gasta además la acción de esa mano; en la armadura o un accesorio solo los PA. En un arma, el daño es el del arma + bonificador CaC + el daño extra.</p>
                                 <details id="detallesDannoElementalArte" class="ranura-desplegable">

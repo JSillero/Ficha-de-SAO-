@@ -18,6 +18,7 @@
  * setPublicador al entrar en una sala y pasa los eventos que llegan a recibirEvento. */
 import { mostrarPopup } from "./popups.js";
 import { escaparHtml } from "./html.js";
+import { iconoSao } from "./iconos.js";
 import { getInstancia } from "./instancia.js";
 import { reproducir } from "./sonidos.js";
 
@@ -240,24 +241,21 @@ function pintarEvento(evento, propio, idAutorPropio = null) {
         return;
     }
     const { popup, titulo, tipoPopup } = pintado;
+    const estado = { propio, idAutorPropio, autor: String(evento.personaje ?? "").trim() || (propio ? "Tu personaje" : "Otro personaje"),
+        golpes: new Map(), oferta: { ocupada: false, consumida: false } };
+    estadosEvento.set(evento, estado);
     if (!propio) {
         // Quién lo ha lanzado, encima del título (solo el personaje, no el usuario)
-        const autor = String(evento.personaje ?? "").trim() || "Otro personaje";
-        popup.insertAdjacentHTML("afterbegin", `<div class="popup-jugador">${escaparHtml(autor)}</div>`);
+        popup.insertAdjacentHTML("afterbegin", `<div class="popup-jugador">${escaparHtml(estado.autor)}</div>`);
         popup.classList.add("popup-ajeno");
-        hacerGolpesAplicables(popup, evento, autor);
-        if (esOfertaParaMi(evento)) hacerOfertaConsumible(popup, evento, autor);
-    } else if (golpesPropiosAplicables() || golpesDeEvento(evento).some(g => g?.unico === true)) {
-        // Modo máster: el golpe de uno de sus personajes se puede recibir en otro (el que tenga en pantalla). Un golpe
-        // único (la energía ofrecida con Aligi) lo puede coger también quien lo da
-        const autor = String(evento.personaje ?? "").trim() || "Tu personaje";
-        hacerGolpesAplicables(popup, evento, autor, idAutorPropio);
     }
+    activarGolpes(popup, evento);
+    activarOferta(popup, evento);
     // Apoyo (apoyo.js): mejoras y penalizaciones que se aplica quien pulsa el bloque, en cualquier tipo de evento.
     // Con apoyo el pop-up no se cierra enseguida (como una tirada), para que dé tiempo a pulsarlo
     const conApoyo = anadirBloqueApoyo(popup, evento);
     if (conApoyo) activarApoyo(popup, evento);
-    anadirBloqueConvencer(popup, evento, propio);
+    if (anadirBloqueConvencer(popup, evento)) activarConvencer(popup, evento);
     if (alPulsarTiradaHabilidad && evento.tipo === "tirada" && typeof evento.datos?.habilidad === "string") {
         const abrir = alPulsarTiradaHabilidad;
         popup.classList.add("abre-dificultad");
@@ -273,13 +271,80 @@ function pintarEvento(evento, propio, idAutorPropio = null) {
     }
 }
 
+/* Partes pulsables y su estado ______________________________________________
+ * Lo que se ha hecho con cada parte (golpe recibido o bloqueado, oferta consumida…) se guarda por evento, no en el
+ * bloque: el pop-up y su copia del historial comparten estado y se pintan a la vez. Cada activar*(contenedor, evento)
+ * sirve para los dos. */
+const estadosEvento = new WeakMap(); // evento → { propio, idAutorPropio, autor, golpes, oferta }
+const repintadores = new Set(); // { bloque, pintar, visto }
+
+/** Repinta las partes pulsables a la vista (al cambiar el escudo o el personaje de la ficha, un golpe pasa de
+ *  Recibir a Bloquear). Lo llama actualizarTodo() */
+export function repintarAvisos() {
+    for (const dato of repintadores) {
+        if (dato.bloque.isConnected) dato.visto = true;
+        else if (dato.visto) { repintadores.delete(dato); continue; }
+        dato.pintar();
+    }
+}
+function alRepintar(bloque, pintar) {
+    repintadores.add({ bloque, pintar, visto: false });
+    pintar();
+}
+
+/** Copia de un pop-up en el historial: se puede pulsar lo que no se haya usado */
+export function activarEnHistorial(contenedor, evento) {
+    if (!evento) return;
+    activarGolpes(contenedor, evento);
+    activarOferta(contenedor, evento);
+    activarConvencer(contenedor, evento);
+    activarApoyo(contenedor, evento);
+}
+
+/* Texto con icono de una parte pulsable */
+function ponerTextoAplicar(bloque, icono, texto) {
+    let aviso = bloque.querySelector(".popup-aplicar");
+    if (!aviso) aviso = bloque.appendChild(Object.assign(document.createElement("div"), { className: "popup-aplicar" }));
+    const html = `${iconoSao(icono)}<span>${escaparHtml(texto)}</span>`;
+    if (aviso._html !== html) { aviso.innerHTML = html; aviso._html = html; }
+}
+function ponerPulsable(bloque, pulsable) {
+    bloque.classList.toggle("aplicable", pulsable);
+    if (pulsable) bloque.setAttribute("role", "button");
+    else bloque.removeAttribute("role");
+    bloque.tabIndex = pulsable ? 0 : -1;
+}
+function alPulsar(bloque, pulsar) {
+    const hacer = (e) => {
+        if (!bloque.classList.contains("aplicable")) return; // ya usado: el clic cierra el pop-up como el resto
+        e.stopPropagation(); // no cierra el pop-up
+        pulsar();
+    };
+    bloque.addEventListener("click", hacer);
+    bloque.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hacer(e); }
+    });
+}
+
 /* Recibir daño desde el pop-up de otro jugador ______________________________
  * Cada bloque de daño (.popup-danno[data-golpe]) es un golpe: al pulsarlo se aplica a tu personaje por
  * separado (la armadura y las resistencias se restan en cada golpe). El clic no cierra el pop-up y cada
  * golpe solo se puede recibir una vez. Quién aplica el daño lo decide la interfaz (setAplicadorDanno). */
 
-/* aplicar(golpe, { autor, titulo, tirada }) → promesa: true si se ha aplicado (false: p. ej. en zona segura) */
+/* aplicar(golpe, { autor, titulo, tirada, origen, objetivo, arte }) → promesa: true si se ha aplicado, "bloqueado" si
+   lo ha parado el escudo, "arteBloqueada" si se ha parado el arte entera con otra, false si no se ha hecho nada (p. ej.
+   en zona segura). arte: { golpes } del arte si ese personaje aún no ha recibido ninguno; null si no */
 let aplicadorDanno = null;
+/* evaluar(golpe, { tirada, objetivo, origen }) → "recibir" | "bloquear" | "curar": qué pasaría al pulsarlo ahora */
+let evaluadorGolpe = () => "recibir";
+export function setEvaluadorGolpe(evaluar) {
+    evaluadorGolpe = evaluar;
+}
+const PARTES_GOLPE = {
+    recibir: ["fisico", "Recibir este golpe"],
+    bloquear: ["escudo", "Bloquear"],
+    curar: ["regeneracion", "Recibir la cura"]
+};
 
 export function setAplicadorDanno(aplicar) {
     aplicadorDanno = aplicar;
@@ -296,99 +361,127 @@ export function golpesDeEvento(evento) {
 /* Golpes que solo puede recibir uno (golpe.unico con golpe.idUnico; p. ej. la energía ofrecida con Aligi): quien lo
    coge avisa a toda la sala con el privado "golpeCogido" y en los demás el bloque deja de poder pulsarse */
 const golpesCogidos = new Map(); // idUnico → nombre de quien lo ha cogido
-const bloquesUnicos = new Map(); // idUnico → bloques pintados de ese golpe
 const idUnicoDe = (golpe) => (golpe?.unico === true && typeof golpe.idUnico === "string" && golpe.idUnico ? golpe.idUnico.slice(0, 80) : null);
-
-function ponerCogido(bloque, nombre) {
-    if (bloque.classList.contains("aplicado")) return; // es el de quien lo ha cogido
-    bloque.classList.remove("aplicable");
-    bloque.classList.add("cogido");
-    bloque.removeAttribute("role");
-    bloque.tabIndex = -1;
-    bloque.title = `Ya lo ha cogido ${nombre}`;
-    const aviso = bloque.querySelector(".popup-aplicar") ?? bloque.appendChild(Object.assign(document.createElement("div"), { className: "popup-aplicar" }));
-    aviso.textContent = `Ya lo ha cogido ${nombre}`;
-}
 
 function marcarCogido(id, nombre) {
     if (!id || golpesCogidos.has(id)) return;
     golpesCogidos.set(id, nombre);
-    (bloquesUnicos.get(id) ?? []).forEach(bloque => ponerCogido(bloque, nombre));
+    repintarAvisos();
 }
 
-function hacerGolpesAplicables(popup, evento, autor, idAutorPropio = null) {
-    if (!aplicadorDanno) return;
+function activarGolpes(contenedor, evento) {
+    const meta = estadosEvento.get(evento);
+    if (!meta || !aplicadorDanno) return;
     const golpes = golpesDeEvento(evento);
-    popup.querySelectorAll?.(".popup-danno[data-golpe]").forEach(bloque => {
-        const golpe = golpes[Number(bloque.dataset.golpe)];
-        if (!golpe) return;
-        // Con objetivo (transfusión): solo lo recibe ese personaje, y se le aplica a él aunque no esté en pantalla
-        const objetivo = typeof golpe.objetivo === "string" && golpe.objetivo ? golpe.objetivo : null;
-        if (objetivo && !esObjetivoPropio(objetivo)) return;
-        const idUnico = idUnicoDe(golpe);
-        if (idUnico) {
-            bloquesUnicos.set(idUnico, [...(bloquesUnicos.get(idUnico) ?? []), bloque]);
-            if (golpesCogidos.has(idUnico)) return ponerCogido(bloque, golpesCogidos.get(idUnico));
-        }
-        // Modo máster: el mismo golpe se puede recibir en varios de sus personajes (radio de un hechizo, un espadón
-        // que da a más de uno), uno cada vez cambiando el de la ficha. No los que tienen objetivo ni los únicos
-        const varios = Boolean(golpesPropiosAplicables()) && !objetivo && !idUnico;
-        const recibidoPor = new Map(); // idPersonaje → nombre (solo con varios)
-        bloque.classList.add("aplicable");
-        bloque.tabIndex = 0;
-        bloque.setAttribute("role", "button");
-        bloque.title = objetivo ? `Recibirlo en ${String(golpe.nombreObjetivo || "tu personaje")}`
-            : (idAutorPropio || varios) ? "Recibir este golpe en el personaje que tienes en pantalla" : "Recibir este golpe en tu personaje";
-        bloque.insertAdjacentHTML("beforeend", `<div class="popup-aplicar">Clic para recibir este golpe</div>`);
-        const aviso = bloque.querySelector(".popup-aplicar");
-        const textoRecibidos = () => `✓ Recibido por ${[...recibidoPor.values()].join(", ")}`;
-        let aplicando = false; // puede estar preguntando: no se recibe dos veces
-        const aplicar = async (e) => {
-            e.stopPropagation(); // no cierra el pop-up
-            if (aplicando || bloque.classList.contains("aplicado") || bloque.classList.contains("cogido")) return;
-            const idActual = varios ? String(origen.idPersonaje() ?? "") : "";
-            const nombreActual = String(valor(origen.personaje) || "tu personaje");
-            if (varios && recibidoPor.has(idActual)) {
-                aviso.textContent = `${nombreActual} ya lo ha recibido · cambia de personaje`;
-                clearTimeout(bloque._avisoRecibido);
-                bloque._avisoRecibido = setTimeout(() => { aviso.textContent = textoRecibidos(); }, 2500);
-                return;
-            }
-            // tirada: total de la tirada de ataque (para compararlo con la Defensa); null si no hubo tirada (artes)
-            const tirada = evento.tipo === "tirada" && Number.isFinite(Number(evento.datos?.total)) ? Number(evento.datos.total) : null;
-            // origen: quién ha dado el golpe (para saber quién mata a un NPC del máster)
-            // idPersonaje: en un pop-up propio del máster, su personaje que lo emitió
-            const quien = { jugador: evento.jugador ?? null, instancia: evento.instancia ?? null, nombre: autor, idPersonaje: idAutorPropio };
-            aplicando = true;
-            try {
-                if (!(await aplicadorDanno(golpe, { autor, titulo: evento.datos?.titulo ?? "", tirada, origen: quien, objetivo }))) return;
-            } finally {
-                aplicando = false;
-            }
-            if (varios) {
-                // Sigue pulsable para otro personaje
-                recibidoPor.set(idActual, nombreActual);
-                clearTimeout(bloque._avisoRecibido);
-                bloque.classList.add("recibido-varios");
-                bloque.title = "Cambia de personaje para recibirlo también en otro";
-                aviso.textContent = textoRecibidos();
-                return;
-            }
-            bloque.classList.replace("aplicable", "aplicado");
-            bloque.removeAttribute("role");
-            bloque.title = "Ya has recibido este golpe";
-            aviso.textContent = "✓ Recibido";
-            // Golpe único: nadie más lo puede coger (aquí y en el resto de la sala)
-            if (idUnico) {
-                marcarCogido(idUnico, nombreActual);
-                if (publicador) emitirPrivado("golpeCogido", { para: PARA_TODOS, id: idUnico }).catch(() => {});
-            }
-        };
-        bloque.addEventListener("click", aplicar);
-        bloque.addEventListener("keydown", (e) => {
-            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aplicar(e); }
-        });
+    // Lo propio solo en modo máster (en el personaje que tenga en pantalla). Un golpe único (la energía ofrecida con
+    // Aligi) lo puede coger también quien lo da
+    if (meta.propio && !golpesPropiosAplicables() && !golpes.some(g => g?.unico === true)) return;
+    contenedor.querySelectorAll?.(".popup-danno[data-golpe]").forEach(bloque => {
+        const indice = Number(bloque.dataset.golpe);
+        if (golpes[indice]) activarGolpe(bloque, evento, meta, golpes, indice);
     });
+}
+
+/* Estado de un golpe del evento: ocupado (preguntando), hecho ("Recibido" | "Bloqueado", con un solo receptor) y
+   porPersonaje (modo máster: idPersonaje → { nombre, bloqueado }) */
+function estadoGolpe(meta, indice) {
+    if (!meta.golpes.has(indice)) meta.golpes.set(indice, { ocupado: false, hecho: "", porPersonaje: new Map(), aviso: "" });
+    return meta.golpes.get(indice);
+}
+
+function activarGolpe(bloque, evento, meta, golpes, indice) {
+    const golpe = golpes[indice];
+    // Con objetivo (transfusión, daño devuelto): solo lo recibe ese personaje
+    const objetivo = typeof golpe.objetivo === "string" && golpe.objetivo ? golpe.objetivo : null;
+    if (objetivo && !esObjetivoPropio(objetivo)) return;
+    const idUnico = idUnicoDe(golpe);
+    const estado = estadoGolpe(meta, indice);
+    // Modo máster: el mismo golpe se puede recibir en varios de sus personajes (radio de un hechizo, un espadón
+    // que da a más de uno), uno cada vez cambiando el de la ficha. No los que tienen objetivo ni los únicos
+    const varios = () => Boolean(golpesPropiosAplicables()) && !objetivo && !idUnico;
+    const idActual = () => String(origen.idPersonaje() ?? "");
+    const nombreActual = () => String(valor(origen.personaje) || "tu personaje");
+    // tirada: total de la tirada de ataque (para compararlo con la Defensa); null si no hubo tirada (artes)
+    const tirada = evento.tipo === "tirada" && Number.isFinite(Number(evento.datos?.total)) ? Number(evento.datos.total) : null;
+    // origen: quién ha dado el golpe (para saber quién mata a un NPC del máster)
+    // idPersonaje: en un pop-up propio del máster, su personaje que lo emitió
+    const quien = { jugador: evento.jugador ?? null, instancia: evento.instancia ?? null, nombre: meta.autor, idPersonaje: meta.idAutorPropio };
+    const cogidoPor = () => (idUnico && !estado.hecho ? golpesCogidos.get(idUnico) : undefined);
+    const textoVarios = () => {
+        const lista = (bloqueado) => [...estado.porPersonaje.values()].filter(x => x.bloqueado === bloqueado).map(x => x.nombre).join(", ");
+        return [["Recibido", lista(false)], ["Bloqueado", lista(true)]].filter(([, nombres]) => nombres)
+            .map(([que, nombres]) => `${que} por ${nombres}`).join(" · ");
+    };
+
+    const pintar = () => {
+        const cogido = cogidoPor();
+        const recibidoVarios = !estado.hecho && estado.porPersonaje.size > 0;
+        const usadoPorEste = recibidoVarios && estado.porPersonaje.has(idActual());
+        const modo = evaluadorGolpe(golpe, { tirada, objetivo, origen: quien });
+        ponerPulsable(bloque, !estado.hecho && !cogido && (!recibidoVarios || varios()));
+        bloque.classList.toggle("cogido", Boolean(cogido));
+        bloque.classList.toggle("aplicado", Boolean(estado.hecho));
+        bloque.classList.toggle("recibido-varios", usadoPorEste);
+        bloque.classList.toggle("bloquear", !estado.hecho && !cogido && !usadoPorEste && modo === "bloquear");
+        if (cogido) {
+            bloque.title = `Ya lo ha cogido ${cogido}`;
+            return ponerTextoAplicar(bloque, "fisico", bloque.title);
+        }
+        if (estado.hecho) {
+            bloque.title = estado.hecho === "Bloqueado" ? "Ya has bloqueado este golpe" : "Ya has recibido este golpe";
+            return ponerTextoAplicar(bloque, estado.hecho === "Bloqueado" ? "escudo" : "aceptar", estado.hecho);
+        }
+        if (usadoPorEste) {
+            bloque.title = "Cambia de personaje para recibirlo también en otro";
+            return ponerTextoAplicar(bloque, "aceptar", estado.aviso || textoVarios());
+        }
+        const [icono, texto] = PARTES_GOLPE[modo] ?? PARTES_GOLPE.recibir;
+        bloque.title = modo === "bloquear" ? "Tu escudo para esta tirada: no recibes el daño y gasta un bloqueo"
+            : objetivo ? `Recibirlo en ${String(golpe.nombreObjetivo || "tu personaje")}`
+            : (meta.idAutorPropio || varios()) ? "Recibir este golpe en el personaje que tienes en pantalla" : "Recibir este golpe en tu personaje";
+        ponerTextoAplicar(bloque, icono, recibidoVarios ? `${texto} · ${textoVarios()}` : texto);
+    };
+
+    alPulsar(bloque, async () => {
+        if (estado.ocupado || estado.hecho || cogidoPor()) return; // puede estar preguntando: no se recibe dos veces
+        const enVarios = varios();
+        const id = idActual();
+        const nombre = nombreActual();
+        if (enVarios && estado.porPersonaje.has(id)) {
+            estado.aviso = `${nombre} ya lo ha recibido · cambia de personaje`;
+            clearTimeout(estado.temporizador);
+            estado.temporizador = setTimeout(() => { estado.aviso = ""; repintarAvisos(); }, 2500);
+            return repintarAvisos();
+        }
+        // Golpes del arte entera, para pararla con otra: solo si este personaje no ha recibido aún ninguno
+        const delArte = golpes.map((g, i) => ({ g, i })).filter(({ g }) => g?.arte === true && !g.objetivo && !idUnicoDe(g));
+        const usado = ({ i }) => {
+            const otro = estadoGolpe(meta, i);
+            return Boolean(otro.hecho) || otro.ocupado || otro.porPersonaje.has(id);
+        };
+        const arte = golpe.arte === true && !delArte.some(usado) ? { golpes: delArte.map(({ g }) => g) } : null;
+        estado.ocupado = true;
+        let resultado = false;
+        try {
+            resultado = await aplicadorDanno(golpe, { autor: meta.autor, titulo: evento.datos?.titulo ?? "", tirada, origen: quien, objetivo, arte });
+        } finally {
+            estado.ocupado = false;
+        }
+        if (!resultado) return repintarAvisos();
+        const bloqueado = resultado !== true;
+        const marcados = resultado === "arteBloqueada" ? delArte.map(({ i }) => estadoGolpe(meta, i)) : [estado];
+        marcados.forEach(dato => {
+            if (enVarios) dato.porPersonaje.set(id, { nombre, bloqueado }); // sigue pulsable para otro personaje
+            else dato.hecho = bloqueado ? "Bloqueado" : "Recibido";
+        });
+        // Golpe único: nadie más lo puede coger (aquí y en el resto de la sala)
+        if (idUnico && !enVarios) {
+            marcarCogido(idUnico, nombre);
+            if (publicador) emitirPrivado("golpeCogido", { para: PARA_TODOS, id: idUnico }).catch(() => {});
+        }
+        repintarAvisos();
+    });
+    alRepintar(bloque, pintar);
 }
 
 /* Apoyo: mejoras y penalizaciones al pulsar ___________________________________
@@ -424,43 +517,32 @@ function anadirBloqueApoyo(popup, evento) {
 
 /** Hace pulsable el bloque de apoyo de un pop-up o de su copia en el historial (el estado se comparte) */
 export function activarApoyo(contenedor, evento) {
-    const bloque = contenedor?.querySelector?.(".popup-apoyo");
+    const bloque = contenedor?.querySelector?.(".popup-apoyo[data-apoyo]");
     if (!bloque || !aplicadorApoyo || !evento?.datos?.apoyo) return;
     const id = idApoyo(evento);
     const aplicados = apoyosAplicados.get(id) ?? new Map();
     apoyosAplicados.set(id, aplicados);
-    bloque.querySelector(".popup-aplicar")?.remove();
-    bloque.classList.add("aplicable");
-    bloque.tabIndex = 0;
-    bloque.setAttribute("role", "button");
-    bloque.insertAdjacentHTML("beforeend", `<div class="popup-aplicar"></div>`);
-    const aviso = bloque.querySelector(".popup-aplicar");
-    const pintarAviso = () => {
-        aviso.textContent = aplicados.size
-            ? `✓ Aplicado a ${[...aplicados.values()].join(", ")} · clic para aplicarlo a otro`
-            : "Clic para aplicártelo";
-        bloque.title = "Aplicar este apoyo al personaje que tienes en pantalla";
-    };
-    pintarAviso();
+    const textoAplicados = () => `Aplicado a ${[...aplicados.values()].join(", ")} · pulsa para aplicarlo a otro`;
+    let ocupado = "";
+    ponerPulsable(bloque, true);
+    bloque.title = "Aplicar este apoyo al personaje que tienes en pantalla";
     const autor = String(evento.personaje ?? "").trim() || "Otro personaje";
-    const aplicar = (e) => {
-        e.stopPropagation(); // no cierra el pop-up
+    alPulsar(bloque, () => {
         const idActual = String(origen.idPersonaje() ?? "propio");
         const nombreActual = String(valor(origen.personaje) || "tu personaje");
         if (aplicados.has(idActual)) {
-            aviso.textContent = `${nombreActual} ya lo tiene aplicado`;
+            ocupado = `${nombreActual} ya lo tiene aplicado`;
             clearTimeout(bloque._aviso);
-            bloque._aviso = setTimeout(pintarAviso, 2500);
-            return;
+            bloque._aviso = setTimeout(() => { ocupado = ""; repintarAvisos(); }, 2500);
+            return repintarAvisos();
         }
         if (!aplicadorApoyo(evento.datos.apoyo, { autor, titulo: String(evento.datos?.titulo ?? "") })) return;
         aplicados.set(idActual, nombreActual);
-        bloque.classList.add("aplicado-alguno");
-        pintarAviso();
-    };
-    bloque.addEventListener("click", aplicar);
-    bloque.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aplicar(e); }
+        repintarAvisos();
+    });
+    alRepintar(bloque, () => {
+        bloque.classList.toggle("aplicado-alguno", aplicados.size > 0);
+        ponerTextoAplicar(bloque, aplicados.size ? "aceptar" : "apoyo", ocupado || (aplicados.size ? textoAplicados() : "Aplicártelo"));
     });
 }
 
@@ -473,51 +555,58 @@ export function setAplicadorConvencer(aplicar) {
 }
 const convencidos = new Map(); // id del evento → Map(idPersonaje → texto)
 
-function anadirBloqueConvencer(popup, evento, propio) {
-    if (evento?.tipo !== "tirada" || evento.datos?.convencer !== true || !aplicadorConvencer) return;
-    if (propio && !golpesPropiosAplicables()) return;
+/* Con objetivo (Carisma dirigido a alguien) solo lo pulsa ese personaje: en modo máster se aplica a él aunque no sea el
+   que está en la ficha, y si no es de esta pestaña no sale el bloque */
+const objetivoConvencer = (evento) => (evento.datos?.objetivoConvencer?.instancia ? {
+    instancia: String(evento.datos.objetivoConvencer.instancia),
+    nombre: String(evento.datos.objetivoConvencer.nombre ?? "").trim() || "el objetivo"
+} : null);
+
+function anadirBloqueConvencer(popup, evento) {
+    if (evento?.tipo !== "tirada" || evento.datos?.convencer !== true || !aplicadorConvencer) return false;
+    if (estadosEvento.get(evento)?.propio && !golpesPropiosAplicables()) return false;
+    if (!Number.isFinite(Number(evento.datos.total))) return false;
+    const objetivo = objetivoConvencer(evento);
+    if (objetivo && !esObjetivoPropio(objetivo.instancia)) return false;
+    popup.insertAdjacentHTML("beforeend", `<div class="popup-apoyo popup-convencer"><div class="popup-apoyo-titulo">Convencer</div></div>`);
+    return true;
+}
+
+function activarConvencer(contenedor, evento) {
+    const bloque = contenedor?.querySelector?.(".popup-convencer");
+    if (!bloque || !aplicadorConvencer) return;
     const total = Number(evento.datos.total);
-    if (!Number.isFinite(total)) return;
-    // Con objetivo (Carisma dirigido a alguien) solo lo pulsa ese personaje: en modo máster se aplica a él aunque no
-    // sea el que está en la ficha, y si no es de esta pestaña no sale el bloque
-    const objetivo = evento.datos.objetivoConvencer?.instancia ? {
-        instancia: String(evento.datos.objetivoConvencer.instancia),
-        nombre: String(evento.datos.objetivoConvencer.nombre ?? "").trim() || "el objetivo" } : null;
-    if (objetivo && !esObjetivoPropio(objetivo.instancia)) return;
-    const textoClic = objetivo ? `Clic: ${objetivo.nombre}` : "Clic si eres un objetivo";
-    popup.insertAdjacentHTML("beforeend", `<div class="popup-apoyo popup-convencer aplicable" tabindex="0" role="button"
-        title="${objetivo ? `Pulsa para ver si convence a ${escaparHtml(objetivo.nombre)} (contra su Perspicacia)` : "Si eres un objetivo, pulsa para ver si te convence (contra tu Perspicacia)"}">
-        <div class="popup-apoyo-titulo">Convencer</div><div class="popup-aplicar">${escaparHtml(textoClic)}</div></div>`);
-    const bloque = popup.querySelector(".popup-convencer");
-    const aviso = bloque.querySelector(".popup-aplicar");
+    const objetivo = objetivoConvencer(evento);
     const id = idApoyo(evento);
     const hechos = convencidos.get(id) ?? new Map();
     convencidos.set(id, hechos);
-    const pintarAviso = () => {
-        aviso.textContent = !hechos.size ? textoClic : objetivo ? [...hechos.values()].join(", ")
-            : `${[...hechos.values()].join(", ")} · clic si eres otro objetivo`;
-    };
-    pintarAviso();
     const autor = String(evento.personaje ?? "").trim() || "Otro personaje";
-    const aplicar = (e) => {
-        e.stopPropagation();
-        const idActual = objetivo ? objetivo.instancia : String(origen.idPersonaje() ?? "propio");
+    const idActual = () => (objetivo ? objetivo.instancia : String(origen.idPersonaje() ?? "propio"));
+    let preguntando = false;
+    alPulsar(bloque, () => {
+        const quien = idActual();
         const nombreActual = objetivo ? objetivo.nombre : String(valor(origen.personaje) || "tu personaje");
-        if (hechos.size && objetivo) return;
-        if (hechos.has(idActual) || bloque.dataset.preguntando) return;
-        bloque.dataset.preguntando = "1";
+        if (hechos.has(quien) || preguntando) return;
+        preguntando = true;
         // Puede preguntar con una ventana (no debería dejarse convencer): se espera la respuesta
         const emocion = String(evento.datos?.emocion ?? "").slice(0, 200);
         Promise.resolve(aplicadorConvencer(total, { autor, titulo: String(evento.datos?.titulo ?? ""), emocion, objetivo: objetivo?.instancia ?? null })).then(resultado => {
-            delete bloque.dataset.preguntando;
-            if (resultado === null) return;
-            hechos.set(idActual, `${nombreActual}: ${resultado ? "convencido" : "no"}`);
-            bloque.classList.add("aplicado-alguno");
-            pintarAviso();
+            if (resultado !== null) hechos.set(quien, `${nombreActual}: ${resultado ? "convencido" : "no"}`);
+        }).finally(() => {
+            preguntando = false;
+            repintarAvisos();
         });
-    };
-    bloque.addEventListener("click", aplicar);
-    bloque.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aplicar(e); } });
+    });
+    alRepintar(bloque, () => {
+        const hecho = hechos.has(idActual());
+        ponerPulsable(bloque, !hecho);
+        bloque.classList.toggle("aplicado-alguno", hecho);
+        const texto = objetivo ? `Ver si convence a ${objetivo.nombre}` : "Ver si te convence";
+        const resultados = [...hechos.values()].join(", ");
+        bloque.title = hecho ? "Ya lo has comprobado"
+            : objetivo ? `${texto} (contra su Perspicacia)` : "Si eres un objetivo, pulsa para ver si te convence (contra tu Perspicacia)";
+        ponerTextoAplicar(bloque, hecho ? "aceptar" : "convencido", hecho ? resultados : resultados ? `${texto} · ${resultados}` : texto);
+    });
 }
 
 /* "arte", "pasiva", "objeto" (comida, poción, cristal) y "reliquia": título, subtítulo opcional y líneas de
@@ -542,7 +631,8 @@ function pintarLista({ titulo = "", subtitulo = "", lineas = [] }) {
 /* Ofrecer comida o pociones ___________________________________________________
  * "oferta": { titulo, subtitulo, lineas, para (instancia del personaje destinatario), objeto }. Todos ven quién
  * ofrece qué a quién; solo el destinatario tiene el botón para consumirlo (gasta su boca). Si el pop-up se cierra
- * sin consumir, se pierde, así que al destinatario le sale como tirada (no se cierra solo mientras haya 2 o menos). */
+ * sin consumir, aún se puede desde el historial de avisos (hasta recargar la página). Al destinatario le sale como tirada
+ * (no se cierra solo mientras haya 2 o menos). */
 
 /* consumir(objeto, { autor }) → promesa: true si se ha consumido */
 let consumidorOferta = null;
@@ -560,27 +650,34 @@ registrarPintor("oferta", (datos) => {
     return pintado;
 });
 
-function hacerOfertaConsumible(popup, evento, autor) {
-    if (!consumidorOferta || !evento.datos?.objeto) return;
+function activarOferta(contenedor, evento) {
+    const meta = estadosEvento.get(evento);
+    if (!meta || meta.propio || !esOfertaParaMi(evento) || !consumidorOferta || !evento.datos?.objeto) return;
     // coger: botín que te ofrece un compañero (va al inventario; si no cabe, se pierde)
     const coger = Boolean(evento.datos.coger);
     const verbo = coger ? "Coger" : evento.datos.objeto.tipo === "comida" ? "Comer" : "Beber";
+    const popup = contenedor.matches(".popup-dado") ? contenedor : contenedor.querySelector(".popup-dado");
+    popup.querySelector(".btn-consumir-oferta")?.remove(); // copia del historial: sin sus listeners
     popup.insertAdjacentHTML("beforeend", coger
-        ? `<button type="button" class="btn-consumir-oferta" title="Va a tu inventario (lo que no cabe se pierde)">Coger</button>`
-        : `<button type="button" class="btn-consumir-oferta" title="Gasta la acción de la boca">${verbo} (acción de boca)</button>`);
+        ? `<button type="button" class="btn-consumir-oferta" title="Va a tu inventario (lo que no cabe se pierde)"></button>`
+        : `<button type="button" class="btn-consumir-oferta" title="Gasta la acción de la boca"></button>`);
     const boton = popup.querySelector(".btn-consumir-oferta");
+    const { oferta } = meta;
     boton.addEventListener("click", async (e) => {
         e.stopPropagation(); // no cierra el pop-up
-        if (boton.disabled) return;
-        boton.disabled = true; // puede estar preguntando: no se consume dos veces
-        let consumida = false;
+        if (oferta.ocupada || oferta.consumida) return;
+        oferta.ocupada = true; // puede estar preguntando: no se consume dos veces
+        repintarAvisos();
         try {
-            consumida = await consumidorOferta(evento.datos.objeto, { autor, para: evento.datos.para, coger });
+            oferta.consumida = Boolean(await consumidorOferta(evento.datos.objeto, { autor: meta.autor, para: evento.datos.para, coger }));
         } finally {
-            boton.disabled = consumida;
+            oferta.ocupada = false;
+            repintarAvisos();
         }
-        if (!consumida) return;
-        boton.textContent = coger ? "✓ Cogido" : "✓ Consumida";
+    });
+    alRepintar(boton, () => {
+        boton.disabled = oferta.ocupada || oferta.consumida;
+        boton.textContent = oferta.consumida ? (coger ? "✓ Cogido" : "✓ Consumida") : coger ? "Coger" : `${verbo} (acción de boca)`;
     });
 }
 

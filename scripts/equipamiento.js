@@ -76,6 +76,20 @@ export const MAX_CARGADOR = 100;
 /** ¿Es un arma de fuego? (equipo o tipo) */
 export const esArmaFuego = (equipo) => Boolean(ARMAS[typeof equipo === "string" ? equipo : equipo?.tipo]?.fuego);
 
+/* Escudos: ataques que paran antes de bajarse. El normal siempre 1; el grande, su campo `bloqueos` (null = por defecto) */
+export const BLOQUEOS_GRAN_ESCUDO = 2;
+export const MAX_BLOQUEOS_ESCUDO = 20;
+export function bloqueosEscudo(equipo) {
+    if (equipo?.tipo !== "gran_escudo") return 1;
+    const bloqueos = Math.floor(Number(equipo.bloqueos ?? BLOQUEOS_GRAN_ESCUDO) || 1);
+    return Math.max(1, Math.min(MAX_BLOQUEOS_ESCUDO, bloqueos));
+}
+/** Los que le quedan mientras está levantado (se rellenan al levantarlo) */
+export function bloqueosRestantes(equipo) {
+    const maximo = bloqueosEscudo(equipo);
+    return Math.max(1, Math.min(maximo, Math.floor(Number(equipo?.bloqueosRestantes ?? maximo) || 1)));
+}
+
 /** Equipo puesto (con tipo) */
 export const equipoActivo = (equipo) => Boolean(equipo?.tipo);
 
@@ -102,6 +116,9 @@ export default class Equipamiento {
         this.dannoElemental = cargarValoresElementales();
         this.defensa = 0; // defensa que aporta un escudo mientras está en uso
         this.enUso = false; // true cuando el escudo se ha activado con el botón Usar
+        // Escudo grande: ataques que para antes de bajarse (bloqueosEscudo) y los que le quedan levantado
+        this.bloqueos = null;
+        this.bloqueosRestantes = null;
         this.pocionAplicada = null; // poción untada en el arma: se aplica en el siguiente ataque
         this.reliquia = tipo === TIPO_RELIQUIA ? { habilidades: [] } : null; // { habilidades } si es reliquia (reliquias.js)
         // Cinturón (accesorio): { huecos, objetos: [objeto|null] }, una unidad por hueco (cinturon.js; se carga en cargarEquipo)
@@ -190,6 +207,8 @@ export default class Equipamiento {
             dannoElemental: this.dannoElemental,
             defensa: this.defensa,
             enUso: this.enUso,
+            bloqueos: this.bloqueos,
+            bloqueosRestantes: this.bloqueosRestantes,
             pocionAplicada: this.pocionAplicada,
             reliquia: this.reliquia,
             efectos: this.efectos,
@@ -252,6 +271,9 @@ export function cargarEquipamiento(datos) {
     equipo.disparos = Math.max(1, Math.min(MAX_DISPAROS, Math.floor(Number(equipo.disparos) || 1)));
     equipo.cargador = Math.max(1, Math.min(MAX_CARGADOR, Math.floor(Number(equipo.cargador) || 1)));
     if (!Array.isArray(equipo.balas)) equipo.balas = [];
+    // Fichas antiguas: null (el escudo grande, BLOQUEOS_GRAN_ESCUDO)
+    equipo.bloqueos = equipo.tipo === "gran_escudo" && equipo.bloqueos != null ? bloqueosEscudo(equipo) : null;
+    equipo.bloqueosRestantes = equipo.enUso && equipo.bloqueosRestantes != null ? bloqueosRestantes(equipo) : null;
     equipo.balasInfinitas = Boolean(equipo.balasInfinitas);
     equipo.dannoBala = Math.max(0, Math.floor(Number(equipo.dannoBala) || 0));
     equipo.objetivos = Math.max(1, Math.min(MAX_OBJETIVOS_INSTRUMENTO, Math.floor(Number(equipo.objetivos) || 1)));

@@ -263,6 +263,11 @@ export function iniciarTurno(pj) {
     restablecerAcciones(pj);
     pj.reaccionGuardada = false;
 
+    if (pj.devuelveDanno) {
+        resumen.push(`Termina: ${pj.devuelveDanno}`);
+        pj.devuelveDanno = "";
+    }
+
     // 2. Escudos (en un NPC, también los de sus otras partes)
     [pj.manoIzquierda, pj.manoDerecha, ...equiposDePartes(pj)].forEach(mano => {
         if (mano?.enUso) {

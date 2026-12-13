@@ -151,6 +151,10 @@ export function descansoCorto(pj) {
         }
     }
 
+    if (pj.devuelveDanno) {
+        resumen.push(`Termina: ${pj.devuelveDanno}`);
+        pj.devuelveDanno = "";
+    }
     resumen.push(...reiniciarEnfriamientos(pj));
     // Cristales elementales: la Hela se pierde en cualquier descanso (13-sacro.md §11)
     resumen.push(...vaciarCristalesElementales(pj, false));

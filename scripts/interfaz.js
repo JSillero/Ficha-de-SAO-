@@ -1,6 +1,6 @@
 import Equipamiento, { ARMAS, TIPOS_DOS_MANOS, TIPOS_ESCUDO, TIPOS_ARMADURA, TIPO_ACCESORIO, TIPO_RELIQUIA, ELEMENTOS, DEBILIDADES, MIN_DEBILIDAD, cargarValoresElementales, cargarDebilidades,
     esArmaFuego, TIPOS_ARMA_FUEGO, TIPOS_ARMA_CAC, MAX_DISPAROS, MAX_CARGADOR, tipoArmaduraDe,
-    esInstrumento, TIPOS_INSTRUMENTO, MAX_OBJETIVOS_INSTRUMENTO } from "./equipamiento.js";
+    esInstrumento, TIPOS_INSTRUMENTO, MAX_OBJETIVOS_INSTRUMENTO, bloqueosEscudo, bloqueosRestantes, BLOQUEOS_GRAN_ESCUDO, MAX_BLOQUEOS_ESCUDO } from "./equipamiento.js";
 import { prepararInstrumento, contextoInstrumento, objetivosInstrumento } from "./instrumentos.js";
 import {
     prepararDisparo, calcularDannoDisparo, sacarBala, disparosPosibles, motivoNoDisparar, partesDeArmaFuego, nombreArmaFuego,
@@ -41,7 +41,7 @@ import {
     usarCristal, lanzarArrojadiza, manoParaUsar, categoriaEquipo, objetoEn, TIPOS_CINTURON, esCristalElemental, cristalConElemento, manosParaEquipar, motivoNoEquipar, equipar,
     equiparIntercambia, destinosIntercambio, planIntercambio, equiparIntercambiando, equipoEnRanura, nombreEquipo as nombreDeEquipo, hayHuecoLibre,
     motivoNoGuardar, motivoNoBeber, guardarEquipado, ranuraTieneEquipo, getCantidadAccesoriosPorArmadura, ranurasAccesorio, cabenEnInventario,
-    anadirCor, gastarCor, anadirEgo, gastarEgo, accesorioVacio, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, soloInhabilitaEscudo, motivoEscudoInhabilitado, ofrecerObjeto, consumirOfrecido,
+    anadirCor, gastarCor, anadirEgo, gastarEgo, accesorioVacio, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, escudoLevantado, motivoEscudoInhabilitado, ofrecerObjeto, consumirOfrecido,
     capacidadInventario, ajustarInventario, cargarObjetosClave, motivoNoLanzar, lanzarArma, recogerArma, motivoNoRecoger, destinoRecoger,
     moverEnLista, MAX_HUECOS_CINTURON
 } from "./objetos.js";
@@ -56,9 +56,10 @@ import { ESTADOS_INFO, TIPOS_DANNO, aplicarDanno, activarEstado, quitarEstado, e
     potenciaHemorragia, porcentajeHemorragia, dannoExplosionHemorragia, MAX_POTENCIA_HEMORRAGIA, tomarExplosionesHemorragia, curarAMano } from "./estados.js";
 import { cargarEstadoAlAcertar, cargarEstadosAlAcertar, describirEstadosAlAcertar, MAX_ESTADOS_AL_ACERTAR } from "./estadosAlAcertar.js";
 import { iconoSao, tieneIconoSao } from "./iconos.js";
-import { mostrarPopup, getHistorialPopups, vaciarHistorialPopups } from "./popups.js";
+import { mostrarPopup, getHistorialPopups, vaciarHistorialPopups, setSinEspera } from "./popups.js";
+import { puedeBloquear, bloquearConEscudo, levantarEscudo, golpeDeArteBloqueable, artesParaBloquear, bloquearArte, pasivasAlBloquear, golpeDevuelto } from "./escudo.js";
 import { cargarApoyo, aplicarApoyo, entradasApoyo, describirApoyo, MAX_TURNOS_APOYO, MAX_ESTADOS_APOYO, MAX_MODIFICADORES_APOYO } from "./apoyo.js";
-import { setAplicadorApoyo, activarApoyo, setAplicadorConvencer } from "./eventos.js";
+import { setAplicadorApoyo, setAplicadorConvencer, setEvaluadorGolpe, activarEnHistorial, repintarAvisos } from "./eventos.js";
 import { emitirEvento, emitirEventoYEsperar, emitirPrivado, registrarManejador, PARA_TODOS, configurarOrigen, setAplicadorDanno, setConsumidorOferta, setBloqueoEmision, setGolpesPropiosAplicables, setObjetivoPropio, registrarAlRecibir, esDeEstaPestana, instanciaEmisora } from "./eventos.js";
 import { escaparHtml } from "./html.js";
 import { getInstancia } from "./instancia.js";
@@ -101,7 +102,7 @@ import {
     cargarArte, cargarRequisito, cumpleRequisitos, ajustarMemoriaArtes, GRUPOS_ARTE, TIPOS_REQUISITO,
     CATEGORIA_SIN_CATALOGAR, categoriaPorDefecto, normalizarCategoria, etiquetaCategoria,
     desbloqueosDisponibles, desbloqueosNaturales, anadirDesbloqueos, quitarDesbloqueos, motivoNoConseguirArte, conseguirArte,
-    motivoInactiva, crearOnirica, motivoNoCrearOnirica, arteActiva, puedeTenerOniricas,
+    esArteDeEscudo, costePAPara, motivoInactiva, crearOnirica, motivoNoCrearOnirica, arteActiva, puedeTenerOniricas,
     cargarCaraDado, caraDadoVacia, MIN_CARAS_DADO_ARTE, MAX_CARAS_DADO_ARTE, MAX_RETIRADAS_DADO_ARTE, MAX_MULT_BONO_CAC,
     ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ETIQUETAS_ARMADURA as ETIQUETAS_TIPO_ARMADURA,
     ETIQUETAS_PROFESION as ETIQUETAS_PROFESION_ARTE,
@@ -494,6 +495,7 @@ function actualizarTodo() {
     // Modo máster: sus personajes en la cabecera, con el de la ficha al día
     actualizarHudMaster();
     aplicarBloqueoMascota(); // mascota en la ficha: solo actúa en combate
+    repintarAvisos(); // un golpe pasa de Recibir a Bloquear según el escudo y el personaje de la ficha
     // Modo lectura: no se publica nada (la ficha es de un jugador) y no se puede tocar nada
     if (lectura) {
         actualizarBrilloTurno();
@@ -3067,6 +3069,11 @@ function inicializarEquipamiento() {
             personaje[propEquipo].objetivos = Math.max(1, Math.min(MAX_OBJETIVOS_INSTRUMENTO, Math.floor(Number(e.target.value) || 1)));
             actualizarTodo();
         });
+        // Escudo grande: ataques que para antes de bajarse
+        elemento.querySelector(".inputBloqueosEquipo")?.addEventListener("change", (e) => {
+            personaje[propEquipo].bloqueos = Math.max(1, Math.min(MAX_BLOQUEOS_ESCUDO, Math.floor(Number(e.target.value) || 1)));
+            actualizarTodo();
+        });
         // Solo NPC: acierto y dado del arma
         elemento.querySelector(".inputAciertoEquipo")?.addEventListener("change", (e) => {
             personaje[propEquipo].acierto = Math.trunc(Number(e.target.value) || 0);
@@ -3192,16 +3199,30 @@ function inicializarEquipamiento() {
     });
 }
 
+/* Línea de la tarjeta: estados que provoca el arma al acertar o, en un escudo, los ataques que puede bloquear */
+function lineaTarjetaArma(item) {
+    const arma = ARMAS[item?.tipo];
+    if (!arma) return "";
+    if (!arma.escudo) {
+        const estados = describirEstadosAlAcertar(item.estadosAlAcertar);
+        return estados ? `Al acertar: ${estados}` : "";
+    }
+    const maximo = bloqueosEscudo(item);
+    const lineas = [];
+    if (item.enUso && maximo > 1) lineas.push(`Bloqueos: quedan ${bloqueosRestantes(item)} de ${maximo}`);
+    else if (maximo > 1) lineas.push(`Bloquea ${maximo} ataques antes de bajarse`);
+    if (personaje.devuelveDanno) lineas.push(`${personaje.devuelveDanno}: devuelve el daño que bloquee`);
+    return lineas.join(" · ");
+}
+
 /* Aviso en la tarjeta del arma cuando tiene una poción aplicada (se gasta en el siguiente golpe) */
 function actualizarPocionesArmas() {
     CONFIG_MANOS.forEach(({ prop }) => {
         // Estados que provoca el arma al acertar
         const lineaEstados = document.querySelector(`.${prop}.equipamiento .equipamiento-estados-acertar`);
         if (lineaEstados) {
-            const arma = ARMAS[personaje[prop]?.tipo];
-            const estados = arma && !arma.escudo ? describirEstadosAlAcertar(personaje[prop].estadosAlAcertar) : "";
-            lineaEstados.hidden = !estados;
-            const texto = estados ? `Al acertar: ${estados}` : "";
+            const texto = lineaTarjetaArma(personaje[prop]);
+            lineaEstados.hidden = !texto;
             if (lineaEstados.textContent !== texto) lineaEstados.textContent = texto;
         }
         const aviso = document.querySelector(`.${prop}.equipamiento .equipamiento-pocion`);
@@ -3498,6 +3519,9 @@ function actualizarEquipamiento() {
         const inputObjetivos = elemento.querySelector(".inputObjetivosEquipo");
         inputObjetivos?.closest(".campo-numero")?.toggleAttribute("hidden", !instrumento);
         if (inputObjetivos && document.activeElement !== inputObjetivos) inputObjetivos.value = objetivosInstrumento(item);
+        const inputBloqueos = elemento.querySelector(".inputBloqueosEquipo");
+        inputBloqueos?.closest(".campo-numero")?.toggleAttribute("hidden", item.tipo !== "gran_escudo");
+        if (inputBloqueos && document.activeElement !== inputBloqueos) inputBloqueos.value = bloqueosEscudo(item);
         if (btnUsar) btnUsar.hidden = esReliquiaSinArma || (!ARMAS[item.tipo] && !puedeDarPunetazo(propEquipo));
         if (campoDefensa) campoDefensa.style.display = esEscudo ? "" : "none";
         if (inputDefensa && document.activeElement !== inputDefensa) {
@@ -4182,7 +4206,7 @@ async function usarItemEquipo(item, partes, subtitulo, preparar, contexto = {}) 
             if (inhabilitado) return mostrarPopupInfo("No se puede", [escaparHtml(inhabilitado)]);
             const { resultado: usado } = await conEmbriaguez("ataque", () => gastarAccionesOConfirmar(partes, `Usar ${nombre}`));
             if (!usado) { actualizarTodo(); return; } // borracho: la acción se ha gastado igual
-            item.enUso = true;
+            levantarEscudo(personaje, item);
         }
         personaje.calcularCaracteristicas();
         actualizarTodo();
@@ -4428,7 +4452,7 @@ function pintarBotonUsar(boton, item, partes) {
     } else if (arma.escudo) {
         titulo = item.enUso
             ? `${nombre} en uso: +${item.defensa || 0} de defensa hasta tu siguiente turno. Clic para guardarlo.`
-            : `Usar ${nombre}: suma ${item.defensa || 0} a tu defensa hasta tu siguiente turno.`;
+            : `Usar ${nombre}: suma ${item.defensa || 0} a tu defensa hasta tu siguiente turno y ${bloqueosEscudo(item) > 1 ? `bloquea ${bloqueosEscudo(item)} ataques` : "bloquea un ataque"}.`;
     } else if (arma.instrumento) {
         const objetivos = objetivosInstrumento(item);
         titulo = `Tocar ${nombre}: convencer hasta ${objetivos} objetivo${objetivos === 1 ? "" : "s"} (Carisma + Inteligencia, dado ${arma.manos === 2 ? "alto" : "medio"})`;
@@ -5169,7 +5193,7 @@ function htmlTarjetaParte(parte, ocupa) {
     const segunda = TIPOS_DOS_MANOS.includes(equipo.tipo) ? `<div class="campo-numero"><label>Segunda parte:</label>
         <select data-campo="parteSecundaria"><option value="">-- Elige --</option>${candidatasSegundaParte(parte.id)
             .map(p => `<option value="${escaparHtml(p.id)}">${escaparHtml(p.nombre)}</option>`).join("")}</select></div>` : "";
-    const campos = arma.escudo ? numero("defensa", "Defensa", 0) : numero("danno", "Daño", 0) + numero("acierto", "Acierto")
+    const campos = arma.escudo ? numero("defensa", "Defensa", 0) + (equipo.tipo === "gran_escudo" ? numero("bloqueos", "Bloqueos", 1) : "") : numero("danno", "Daño", 0) + numero("acierto", "Acierto")
         + `<div class="campo-numero"><label>Dado:</label><select data-campo="dado"><option value="">Del tipo</option>
             <option value="0">Bajo</option><option value="1">Medio</option><option value="2">Alto</option></select></div>`;
     // Mismo marcado que el daño elemental de las manos (campoElemental; lo repinta actualizarBloquesElementales)
@@ -5212,14 +5236,13 @@ function pintarTarjetasPartesNpc() {
         if (!equipo?.tipo) return;
         tarjeta.querySelectorAll("[data-campo]").forEach(campo => {
             const clave = campo.dataset.campo;
-            valorFoco(campo, clave === "nombre" ? equipo.nombre ?? "" : (equipo[clave] ?? ""));
+            valorFoco(campo, clave === "nombre" ? equipo.nombre ?? "" : clave === "bloqueos" ? bloqueosEscudo(equipo) : (equipo[clave] ?? ""));
         });
         // Estados que provoca el arma al acertar (como en las manos, actualizarPocionesArmas)
         const lineaEstados = tarjeta.querySelector(".equipamiento-estados-acertar");
         if (lineaEstados) {
-            const estados = ARMAS[equipo.tipo] && !ARMAS[equipo.tipo].escudo ? describirEstadosAlAcertar(equipo.estadosAlAcertar) : "";
-            lineaEstados.hidden = !estados;
-            const texto = estados ? `Al acertar: ${estados}` : "";
+            const texto = lineaTarjetaArma(equipo);
+            lineaEstados.hidden = !texto;
             if (lineaEstados.textContent !== texto) lineaEstados.textContent = texto;
         }
         pintarCargador(tarjeta.querySelector(".cargador-arma"), equipo, `parte:${parte.id}`);
@@ -6084,11 +6107,114 @@ function animarExplosionHemorragia({ danno }) {
 const ORDEN_DANNO = ["fisico", "fuego", "electricidad", "hielo", "luz", "oscuridad", "hemorragia"];
 const ELEMENTOS_DANNO = ["fuego", "electricidad", "hielo", "luz", "oscuridad"];
 
+/* ¿Todo el golpe cura a ese personaje? (solo Hela, o Morna en un NPC; a las pesadillas no las cura nada) */
+function golpeSoloCura(golpe, pj) {
+    if (esPesadilla(pj) || Number(golpe.total) > 0 || golpe.efecto || golpe.transfusion) return false;
+    const elemental = (Array.isArray(golpe.elemental) ? golpe.elemental : []).filter(e => Number(e?.cantidad) > 0);
+    return elemental.length > 0 && elemental.every(e => e.sacro === (pj.esNpc ? "morna" : "hela"));
+}
+
+/* Qué pasaría al pulsar un golpe ahora: "recibir", "bloquear" (el escudo para la tirada, escudo.js) o "curar" */
+function evaluarGolpe(golpe, { tirada = null, objetivo = null } = {}) {
+    if (!objetivo && golpeSoloCura(golpe, personaje)) return "curar";
+    if (lectura || objetivo || golpe.unico === true || golpe.esTransfusion === true || !puedeRecibirDanno(personaje)) return "recibir";
+    return puedeBloquear(personaje, tirada) ? "bloquear" : "recibir";
+}
+setEvaluadorGolpe(evaluarGolpe);
+setSinEspera(() => MODO_MASTER);
+
+/* ¿Lo ha lanzado alguien de tu grupo? */
+const esDeMiGrupo = (origen) => Boolean(origen?.instancia)
+    && (getGrupoSala()?.miembros ?? []).some(m => m.instancia === origen.instancia);
+
+/* NPC neutral: deja de serlo cuando le ataca un personaje (aunque el escudo pare el golpe) */
+function quitarNeutralidad(golpe, origen, autor) {
+    if (!personaje.esNpc || !personaje.neutral || golpe.armaFuego === true || !golpeDePersonaje(origen)) return;
+    personaje.neutral = false;
+    mostrarPopupInfo("Ya no es neutral", [escaparHtml(`${personaje.nombre || "El NPC"} ha sido atacado por ${autor}.`)]);
+}
+
+/* El escudo para una tirada: no entra nada del golpe, solo Escudo inhabilitado si lo trae */
+function bloquearGolpe(golpe, { autor, titulo, tirada, origen }) {
+    const defensa = Number(personaje.defensa) || 0;
+    const lineas = [`Tirada ${tirada} contra Defensa ${defensa}`, ...bloquearConEscudo(personaje, golpe.efecto, tirada)];
+    quitarNeutralidad(golpe, origen, autor);
+    actualizarTodo();
+    const nombre = String(personaje.nombre ?? "").trim() || "Tu personaje";
+    const golpeTexto = golpe.etiqueta ? ` (${golpe.etiqueta})` : "";
+    emitirEvento("recibido", { titulo: `${nombre} bloquea el golpe`, subtitulo: `${titulo}${golpeTexto} · de ${autor}`, lineas });
+    trasBloquear([golpe], origen);
+    return "bloqueado";
+}
+
+/* Artes que saltan al bloquear (pasivas con alBloquear) y daño que se devuelve al atacante (Rebota rebota) */
+function trasBloquear(golpes, origen) {
+    pasivasAlBloquear(personaje).forEach(arte => emitirEvento("pasiva", {
+        titulo: arte.nombre, subtitulo: "Al bloquear", lineas: [arte.descripcion || "(El arte no tiene descripción)"],
+        apoyo: arte.apoyo ? structuredClone(arte.apoyo) : undefined
+    }));
+    const devuelto = golpeDevuelto(personaje, golpes, origen);
+    if (devuelto) mostrarPopupDanno({
+        titulo: personaje.devuelveDanno, subtitulo: `Contra ${devuelto.nombreObjetivo}`,
+        descripcion: "Devuelve el daño que ha bloqueado el escudo.", golpes: [devuelto]
+    });
+}
+
+/* Ventana «¿Usar arte?» (#modalBloquearArte): artes con las que se puede parar el arte que te golpea.
+   Devuelve el arte elegida, "recibir" o null (cerrada sin elegir) */
+let ventanaBloquearArte = null;
+let resolverBloquearArte = null;
+function elegirArteParaBloquear(artes, { autor, titulo, golpes, companero }) {
+    const modalEl = document.getElementById("modalBloquearArte");
+    const lista = document.getElementById("listaBloquearArte");
+    let elegida = null;
+    if (!ventanaBloquearArte) {
+        ventanaBloquearArte = crearVentanaHija(modalEl);
+        modalEl.addEventListener("hidden.bs.modal", () => {
+            const resolver = resolverBloquearArte;
+            resolverBloquearArte = null;
+            resolver?.();
+        });
+    }
+    resolverBloquearArte?.(); // una pregunta anterior sin responder cuenta como cancelada
+    document.getElementById("textoBloquearArte").textContent = [
+        `${autor} usa ${titulo || "un arte"}${golpes > 1 ? ` (${golpes} golpes)` : ""}.`,
+        companero ? "Es de tu grupo." : "", "Puedes parar el arte entera con una de las tuyas."].filter(Boolean).join(" ");
+    const levantado = escudoLevantado(personaje);
+    const fila = (valor, icono, nombre, detalle) => `
+        <button type="button" class="fila-objeto fila-objetivo-carisma" data-opcion="${valor}">
+            <span class="objeto-icono">${iconoSao(icono)}</span>
+            <span class="objeto-info"><span class="objeto-nombre">${escaparHtml(nombre)}</span>
+                <span class="objeto-detalle">${escaparHtml(detalle)}</span></span>
+        </button>`;
+    lista.innerHTML = artes.map((arte, i) => fila(i, "escudo", arte.nombre,
+        `${costePAPara(personaje, arte)} PA · ${levantado ? "gasta un bloqueo del escudo" : arte.combo ? "no gasta acción" : "gasta la acción del brazo"}`)).join("")
+        + fila("recibir", "fisico", "Recibir el golpe", "No usar ningún arte");
+    lista.onclick = (e) => {
+        const boton = e.target.closest("[data-opcion]");
+        if (!boton) return;
+        reproducir("click");
+        elegida = boton.dataset.opcion === "recibir" ? "recibir" : artes[Number(boton.dataset.opcion)];
+        ventanaBloquearArte.cerrar();
+    };
+    return new Promise(resolve => {
+        resolverBloquearArte = () => resolve(elegida);
+        const abierta = document.querySelector(".modal.show");
+        if (abierta !== modalEl) ventanaBloquearArte.abrirDesde(abierta);
+    });
+}
+
 /* Golpe de otro jugador recibido al pulsar su pop-up (eventos.js). Cada golpe va por separado: el físico
-   resta la armadura y cada elemento su resistencia, igual que con el botón Daño. Devuelve si se aplicó. */
-async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, objetivo = null }) {
+   resta la armadura y cada elemento su resistencia, igual que con el botón Daño. Antes mira si lo para el escudo
+   (tirada) o un arte (arte: los golpes del que te dan, si aún no has recibido ninguno). Devuelve lo que espera
+   setAplicadorDanno: true, "bloqueado", "arteBloqueada" o false. */
+async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null, objetivo = null, arte = null }) {
     // Golpe con objetivo (transfusión) para otro personaje del máster que no está en la ficha: se le aplica a él
     const idObjetivo = idDeInstancia(objetivo);
+    if (idObjetivo && !esElDeLaFicha(idObjetivo) && golpe.imbloqueable === true) {
+        mostrarPopupInfo("Cambia de personaje", [escaparHtml(`Este golpe es para ${golpe.nombreObjetivo || "otro de tus personajes"}: ponlo en la ficha para recibirlo.`)]);
+        return false;
+    }
     if (idObjetivo && !esElDeLaFicha(idObjetivo)) return recibirTransfusionFuera(golpe, objetivo, { autor, titulo, tirada, origen });
     // Modo máster: su propio golpe se recibe en otro de sus personajes, no en el que lo ha dado
     if (lectura) {
@@ -6117,19 +6243,40 @@ async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null
     }
     // Poción aplicada al arma o efecto de la arrojadiza: veneno, daño elemental, PV...
     let efecto = golpe.efecto && typeof golpe.efecto === "object" ? golpe.efecto : null;
-    // Para dar, el ataque tiene que igualar o superar la Defensa (con escudos en uso). Si trae Escudo inhabilitado y
-    // solo llega a la Defensa sin escudo, el escudo lo para: no hace daño, pero el escudo recibe el estado
-    const defensa = Number(personaje.defensa) || 0;
-    const soloEscudo = !soloCura && soloInhabilitaEscudo(personaje, efecto, tirada);
-    if (!soloEscudo && tirada !== null && tirada < defensa
-        && !(await confirmarSao({ titulo: "No llega a tu Defensa", texto: `La tirada de ${autor} (${tirada}) no llega a tu Defensa (${defensa}): este golpe no debería darte. ¿Recibirlo igualmente?` }))) {
-        return false;
+    const companero = !soloCura && !objetivo && esDeMiGrupo(origen);
+    const modo = soloCura ? "curar" : evaluarGolpe(golpe, { tirada, objetivo });
+    if (modo === "bloquear") return bloquearGolpe(golpe, { autor, titulo, tirada, origen });
+    // Arte cuerpo a cuerpo: se puede parar entera con un arte que bloquee artes
+    const artes = modo === "recibir" && arte && golpeDeArteBloqueable(golpe) ? artesParaBloquear(personaje) : [];
+    if (artes.length) {
+        const elegida = await elegirArteParaBloquear(artes, { autor, titulo, golpes: arte.golpes.length, companero });
+        if (!elegida) return false;
+        if (elegida !== "recibir") {
+            const resultado = bloquearArte(personaje, elegida);
+            if (resultado.ok) {
+                resultado.resumen.push(`Para ${titulo || "el arte"} de ${autor}`);
+                quitarNeutralidad(golpe, origen, autor);
+            }
+            actualizarTodo();
+            mostrarPopupArte(elegida, resultado);
+            if (!resultado.ok) return false;
+            trasBloquear(arte.golpes, origen);
+            return "arteBloqueada";
+        }
+    } else if (modo !== "curar") {
+        // Para dar, el ataque tiene que igualar o superar la Defensa. Daño de un compañero de grupo: se avisa
+        const defensa = Number(personaje.defensa) || 0;
+        const noLlega = tirada !== null && tirada < defensa;
+        const avisos = [
+            companero ? `${autor} es de tu grupo.` : "",
+            noLlega ? `La tirada (${tirada}) no llega a tu Defensa (${defensa}): este golpe no debería darte.` : ""].filter(Boolean);
+        if (avisos.length && !(await confirmarSao({
+            titulo: companero ? "Daño de un compañero" : "No llega a tu Defensa", texto: `${avisos.join(" ")} ¿Recibirlo igualmente?` }))) return false;
     }
     const cantidad = (valor) => Math.max(0, Math.floor(Number(valor) || 0));
     const dannos = [];
     if (cantidad(golpe.total) > 0) dannos.push({ tipo: "fisico", cantidad: cantidad(golpe.total) });
-    // El escudo para el golpe: no entra nada de su daño (solo el estado, en aplicarEfectosPrevios)
-    (soloEscudo ? [] : Array.isArray(golpe.elemental) ? golpe.elemental : []).forEach(({ tipo, cantidad: valor, ignoraArmadura }) => {
+    (Array.isArray(golpe.elemental) ? golpe.elemental : []).forEach(({ tipo, cantidad: valor, ignoraArmadura }) => {
         if (ELEMENTOS_DANNO.includes(tipo) && cantidad(valor) > 0) dannos.push({ tipo, cantidad: cantidad(valor) });
         // Magia física (Akva, Metala; Kristala ignora la armadura): un impacto físico aparte (13-sacro.md §4)
         else if (tipo === "fisico" && golpe.magia === true && cantidad(valor) > 0) {
@@ -6138,8 +6285,7 @@ async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null
     });
     // Transfusión de sangre (13-sacro.md §9): quien la acepta pierde hasta esos PV (nunca por debajo de 0) y se avisa a
     // quien los recibe. A una pesadilla no se le pueden quitar
-    if (soloEscudo) dannos.length = 0;
-    const transfusion = !soloEscudo && golpe.transfusion && typeof golpe.transfusion === "object" && golpe.transfusion.para ? golpe.transfusion : null;
+    const transfusion = golpe.transfusion && typeof golpe.transfusion === "object" && golpe.transfusion.para ? golpe.transfusion : null;
     if (transfusion && esPesadilla(personaje)) {
         mostrarPopupInfo("No se puede", ["A las pesadillas no se les pueden quitar PV."]);
         return false;
@@ -6153,9 +6299,9 @@ async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null
     const opcionesDanno = estaActivo(personaje, "sonarDespierto") && golpeDePesadilla(origen)
         ? { multiplicador: 2, notaMultiplicador: "Soñar despierto: daño de pesadilla ×2" } : {};
     // Rotura de armadura y escudo inhabilitado: antes del daño (el golpe ya usa la armadura rota)
-    const previos = aplicarEfectosPrevios(personaje, efecto, { soloEscudo, ...opcionesDanno });
+    const previos = aplicarEfectosPrevios(personaje, efecto, opcionesDanno);
     efecto = previos.efecto;
-    const lineas = [...(soloEscudo ? [`El escudo para el golpe (tirada ${tirada} contra Defensa ${defensa})`] : []), ...previos.resumen];
+    const lineas = [...previos.resumen];
     // Escudo inhabilitado: lo que su potencia supera al escudo (o toda, sin escudo levantado) es daño físico extra
     if (previos.dannoExtra > 0) {
         const fisico = dannos.find(d => d.tipo === "fisico" && !d.ignorarArmadura);
@@ -6186,15 +6332,11 @@ async function recibirGolpe(golpe, { autor, titulo, tirada = null, origen = null
     const deFuego = golpe.armaFuego === true;
     // Magia (13-sacro.md §10): no da notoriedad y, si mata, nadie recibe nada (+2 de alerta a quien la lanzó)
     const deMagia = golpe.magia === true;
-    // NPC neutral: deja de serlo cuando le golpea un personaje
     const deUnPersonaje = golpeDePersonaje(origen);
-    if (personaje.esNpc && personaje.neutral && deUnPersonaje && !deFuego && !soloCura) {
-        personaje.neutral = false;
-        mostrarPopupInfo("Ya no es neutral", [escaparHtml(`${personaje.nombre || "El NPC"} ha sido atacado por ${autor}.`)]);
-    }
+    if (!soloCura) quitarNeutralidad(golpe, origen, autor);
     // Notoriedad: el golpe de un personaje de fuera de tu grupo que te deja por debajo de la mitad de la vida.
     // Si la víctima ya tiene notoriedad (cursor naranja), herirla no da puntos: solo matarla (alDerrota)
-    const mismoGrupo = (getGrupoSala()?.miembros ?? []).some(m => m.instancia === origen?.instancia);
+    const mismoGrupo = esDeMiGrupo(origen);
     if (!personaje.esNpc && deUnPersonaje && !deFuego && !deMagia && !mismoGrupo && !(Number(personaje.notoriedad) > 0) && personaje.vida < vidaAntes
         && personaje.vida < personaje.vidaMax / 2 && getEstadoOnline().sala) {
         // Si el atacante también es de esta pestaña (dos personajes del máster), su propio evento no le llegaría
@@ -7141,7 +7283,8 @@ function mostrarPopupArte(arte, resultado, etiqueta = "Arte") {
 function detalleArte(arte) {
     // Apoyo (apoyo.js): lo que se aplica quien pulse su pop-up
     const apoyo = arte.apoyo ? `Apoyo: ${describirApoyo(arte.apoyo, etiquetaAtributoApoyo)}` : "";
-    if (arte.tipo === "pasiva") return [textoModificadores(arte.modificadores), apoyo].filter(Boolean).join(" · ") || "Sin modificadores";
+    const alBloquear = arte.alBloquear ? `Al bloquear (${arte.alBloquear.probabilidad} %)` : "";
+    if (arte.tipo === "pasiva") return [textoModificadores(arte.modificadores), alBloquear, apoyo].filter(Boolean).join(" · ") || "Sin modificadores";
     const partes = [];
     const uso = arte.uso.tipo === "arma"
         ? arte.uso.armas.map(tipo => ARMAS[tipo]?.etiqueta ?? tipo).join(" o ") + (arte.uso.ambasManos ? " (las dos manos)" : "")
@@ -7154,6 +7297,9 @@ function detalleArte(arte) {
         if (arte.golpes > 1) partes.push(`${arte.golpes} golpes`);
         if (arte.atraviesaArmadura) partes.push("Atraviesa armadura");
     }
+    if (arte.imbloqueable) partes.push("No se puede bloquear");
+    if (arte.bloqueaArte) partes.push("Bloquea artes");
+    if (arte.devuelveDanno) partes.push("Devuelve el daño bloqueado");
     // El daño elemental y los efectos al acertar cuentan aunque no haga daño físico
     const elemental = textoElemental(arte.dannoElemental, "+");
     if (elemental) partes.push(elemental);
@@ -7773,6 +7919,16 @@ function inicializarFormularioArte() {
         pintarResumenesYVista();
     };
 
+    /* Casillas de escudo (escudo.js): solo en las artes de escudo, o si ya están marcadas. No en efectos de equipo */
+    const mostrarCamposEscudo = () => {
+        const pasiva = campo("arteTipo").value === "pasiva";
+        const deEscudo = !alGuardarEfecto && esArteDeEscudo(pasiva ? { tipo: "pasiva", requisitos }
+            : { tipo: "activa", uso: { tipo: campo("arteUsoTipo").value, armas: [...campo("arteUsoArmas").querySelectorAll(".uso-arma:checked")].map(c => c.value) } });
+        campo("ranurasEscudoActiva").hidden = pasiva || !(deEscudo || campo("arteBloqueaArte").checked || campo("arteDevuelveDanno").checked);
+        campo("ranurasEscudoPasiva").hidden = !pasiva || !(deEscudo || campo("arteAlBloquear").checked);
+        campo("arteAlBloquearProbabilidad").disabled = !campo("arteAlBloquear").checked;
+    };
+
     /* Resúmenes de las ranuras desplegables y vista previa del arte (en el siguiente fotograma tras cada cambio) */
     const pintarResumenes = () => {
         const elemental = Object.fromEntries(ELEMENTOS.map(e => [e, Number(campo(`arteElem_${e}`).value) || 0]));
@@ -7791,11 +7947,13 @@ function inicializarFormularioArte() {
             const golpes = Number(campo("arteGolpes").value) || 1;
             if (golpes > 1) partesDanno.push(`${golpes} golpes`);
             if (campo("arteAtraviesaArmadura").checked) partesDanno.push("Atraviesa armadura");
+            if (campo("arteImbloqueable").checked) partesDanno.push("No se puede bloquear");
         } else partesDanno.push("Sin daño físico");
         if (textoElemental(elemental, "+")) partesDanno.push(textoElemental(elemental, "+"));
         const estadosArte = editorEstados.leer();
         if (estadosArte.length) partesDanno.push(`${estadosArte.length} efecto${estadosArte.length === 1 ? "" : "s"} al acertar`);
         ponerResumen(campo("detallesDannoArte"), partesDanno.join(" · "));
+        mostrarCamposEscudo();
         const caras = carasLeidas();
         ponerResumen(campo("detallesDadoArte"), campo("arteConDado").checked ? `d${caras.length}` : "Sin dado");
         caras.forEach((cara, i) => {
@@ -7962,6 +8120,11 @@ function inicializarFormularioArte() {
         campo("arteDanno").value = activa ? datos.danno : 0;
         campo("arteGolpes").value = activa ? datos.golpes : 1;
         campo("arteAtraviesaArmadura").checked = activa && Boolean(datos.atraviesaArmadura);
+        campo("arteImbloqueable").checked = activa && Boolean(datos.imbloqueable);
+        campo("arteBloqueaArte").checked = activa && Boolean(datos.bloqueaArte);
+        campo("arteDevuelveDanno").checked = activa && Boolean(datos.devuelveDanno);
+        campo("arteAlBloquear").checked = !activa && Boolean(datos.alBloquear);
+        campo("arteAlBloquearProbabilidad").value = datos.alBloquear?.probabilidad ?? 100;
         const elemental = activa ? datos.dannoElemental : {};
         ELEMENTOS.forEach(e => { campo(`arteElem_${e}`).value = elemental?.[e] || 0; });
         campo("detallesDannoElementalArte").open = ELEMENTOS.some(e => elemental?.[e] > 0);
@@ -8048,6 +8211,10 @@ function inicializarFormularioArte() {
             danno: Math.max(0, numero("arteDanno")),
             golpes: Math.max(1, numero("arteGolpes")),
             atraviesaArmadura: campo("arteAtraviesaArmadura").checked,
+            imbloqueable: campo("arteImbloqueable").checked,
+            bloqueaArte: campo("arteBloqueaArte").checked,
+            devuelveDanno: campo("arteDevuelveDanno").checked,
+            alBloquear: campo("arteAlBloquear").checked ? { probabilidad: numero("arteAlBloquearProbabilidad") } : null,
             dannoElemental: Object.fromEntries(ELEMENTOS.map(e => [e, campo(`arteElem_${e}`).value])),
             estadosAlAcertar: editorEstados.leer(),
             apoyo: editorApoyo.leer(),
@@ -8732,9 +8899,9 @@ function inicializarHistorialPopups() {
                     <div class="${clases} popup-historial">${html}</div>
                 </div>`).join("")
             : `<p class="historial-vacio">Sin avisos en esta sesión</p>`;
-        // El apoyo (p. ej. de área) también se aplica desde aquí, cuando cada uno quiera
+        // Lo que no se haya usado (recibir, bloquear, convencer, ofertas, apoyo) también se puede pulsar aquí
         lista.querySelectorAll(".entrada-historial-popup").forEach((entrada, i) => {
-            if (entradas[i]?.evento) activarApoyo(entrada, entradas[i].evento);
+            if (entradas[i]?.evento) activarEnHistorial(entrada, entradas[i].evento);
         });
     };
 
@@ -8804,7 +8971,10 @@ function textoElemental(valores, prefijo) {
 /* Daño, defensa o armadura de un equipo (sin tipo ni modificadores), p. ej. "daño 4 · una mano" */
 function valoresEquipo(equipo) {
     const partes = [];
-    if (ARMAS[equipo.tipo]?.escudo) partes.push(`defensa ${equipo.defensa || 0}`);
+    if (ARMAS[equipo.tipo]?.escudo) {
+        partes.push(`defensa ${equipo.defensa || 0}`);
+        if (bloqueosEscudo(equipo) > 1) partes.push(`bloquea ${bloqueosEscudo(equipo)} ataques`);
+    }
     else if (ARMAS[equipo.tipo]?.instrumento) {
         const objetivos = objetivosInstrumento(equipo);
         partes.push(`${objetivos} objetivo${objetivos === 1 ? "" : "s"}`, ARMAS[equipo.tipo].manos === 2 ? "dos manos" : "una mano");
@@ -10399,7 +10569,7 @@ function inicializarCrearObjeto() {
             : tipoEquipo === TIPO_ACCESORIO ? "accesorio" : tipoEquipo === TIPO_CINTURON_FORM ? "cinturon"
             : TIPOS_ARMADURA.includes(tipoEquipo) ? "armadura" : "";
         modalEl.querySelectorAll("[data-equipo]").forEach(el => {
-            el.style.display = el.dataset.equipo.split(" ").includes(grupoEquipo) ? "" : "none";
+            el.style.display = el.dataset.equipo.split(" ").some(x => x === grupoEquipo || x === tipoEquipo) ? "" : "none";
         });
         // Capacidad y elemento del cristal elemental: desactivados en una arrojadiza normal
         const noCristal = campo("objetoSubtipoArrojadiza").value !== "cristalElemental";
@@ -10599,6 +10769,7 @@ function inicializarCrearObjeto() {
             selectTipoEquipo.value = equipo.tipo === TIPO_ACCESORIO && equipo.cinturon ? TIPO_CINTURON_FORM : equipo.tipo;
             campo("objetoEquipoDanno").value = equipo.danno || 0;
             campo("objetoEquipoDefensa").value = equipo.defensa || 0;
+            campo("objetoBloqueos").value = equipo.tipo === "gran_escudo" ? bloqueosEscudo(equipo) : BLOQUEOS_GRAN_ESCUDO;
             campo("objetoObjetivos").value = objetivosInstrumento(equipo);
             campo("objetoEquipoArmadura").value = equipo.armadura || 0;
             campo("objetoEquipoPenalizacion").value = equipo.penalizacionAtletismo || 0;
@@ -10671,6 +10842,8 @@ function inicializarCrearObjeto() {
                 tipo: tipoEquipoReal(), nombre, descripcion: datos.descripcion,
                 danno: Math.max(0, numero("objetoEquipoDanno")),
                 defensa: Math.max(0, numero("objetoEquipoDefensa")),
+                // Escudo grande: ataques que para antes de bajarse
+                bloqueos: tipoEquipoReal() === "gran_escudo" ? Math.max(1, numero("objetoBloqueos")) : null,
                 // Instrumento: objetivos a los que convence a la vez
                 objetivos: Math.max(1, Math.min(MAX_OBJETIVOS_INSTRUMENTO, numero("objetoObjetivos") || 1)),
                 armadura: Math.max(0, numero("objetoEquipoArmadura")),
@@ -10934,7 +11107,7 @@ function inicializarDebug() {
     const boton = document.createElement("button");
     boton.type = "button";
     boton.textContent = "Debug";
-    boton.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2000;padding:6px 14px;" +
+    boton.style.cssText = "position:fixed;right:16px;top:16px;z-index:2000;padding:6px 14px;" +
         "border:2px solid #d1ab52;border-radius:8px;background:#fbfbfb;font-weight:bold;";
     boton.addEventListener("click", mostrarInformeDebug);
     document.body.appendChild(boton);
@@ -10958,7 +11131,7 @@ function mostrarInformeDebug() {
     document.getElementById("panelDebug")?.remove();
     const panel = document.createElement("div");
     panel.id = "panelDebug";
-    panel.style.cssText = "position:fixed;right:16px;bottom:60px;z-index:2000;width:min(480px,calc(100vw - 32px));" +
+    panel.style.cssText = "position:fixed;right:16px;top:60px;z-index:2000;width:min(480px,calc(100vw - 32px));" +
         "max-height:70vh;overflow:auto;padding:12px 16px;border:3px solid #d1ab52;border-radius:10px;" +
         "background:#fbfbfb;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.2);";
     panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;">

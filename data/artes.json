@@ -96,7 +96,8 @@
         { "tipo": "habilidad", "clave": "combate", "valor": 10 }
       ],
       "notaRequisitos": "",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espadon"] }, "danno": 6, "haceDanno": true
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espadon"] }, "danno": 6, "haceDanno": true,
+      "imbloqueable": true
     },
 
     {
@@ -110,7 +111,8 @@
       ],
       "notaRequisitos": "",
       "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["espada"] }, "danno": 4, "haceDanno": true,
-      "estadosAlAcertar": [{"clave": "hemorragia", "valor": 2, "turnos": 3, "probabilidad": 100}]
+      "estadosAlAcertar": [{"clave": "hemorragia", "valor": 2, "turnos": 3, "probabilidad": 100}],
+      "imbloqueable": true
     },
     {
       "id": "tajo-circular", "nombre": "Tajo circular", "tipo": "activa", "grupo": "espada",
@@ -251,7 +253,8 @@
       ],
       "notaRequisitos": "",
       "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["escudo", "gran_escudo"] }, "danno": 0, "haceDanno": false,
-      "apoyo": {"estados": [{"clave": "aturdido", "valor": 1, "turnos": 1}]}
+      "apoyo": {"estados": [{"clave": "aturdido", "valor": 1, "turnos": 1}]},
+      "bloqueaArte": true
     },
     {
       "id": "rebota-rebota", "nombre": "Rebota rebota", "tipo": "activa", "grupo": "escudo",
@@ -260,7 +263,8 @@
       "ranuras": 1,
       "requisitos": [{ "tipo": "escudo", "tipos": ["gran_escudo"] }],
       "notaRequisitos": "",
-      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["gran_escudo"] }, "danno": 0, "haceDanno": false
+      "costePA": 1, "combo": false, "uso": { "tipo": "arma", "armas": ["gran_escudo"] }, "danno": 0, "haceDanno": false,
+      "devuelveDanno": true
     },
     {
       "id": "escudo-pegajoso", "nombre": "Escudo pegajoso", "tipo": "pasiva", "grupo": "escudo",
@@ -273,7 +277,8 @@
         { "tipo": "caracteristica", "clave": "voluntad", "valor": 7, "alternativo": true }
       ],
       "notaRequisitos": "",
-      "modificadores": []
+      "modificadores": [],
+      "alBloquear": { "probabilidad": 33 }
     },
 
     {
