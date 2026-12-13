@@ -169,7 +169,7 @@ h2 {
 .campo input,
 .campo textarea {
     background: #dce8f9;
-    border: 1px solid #777;
+    border: 1px solid #999999;
     border-radius: 4px;
     padding: 4px;
     font-size: 13px;
@@ -207,6 +207,6 @@ h2 {
 
 .gris {
     cursor: default;
-    fill: #555555;
+    fill: #5a5a5a;
 }
 

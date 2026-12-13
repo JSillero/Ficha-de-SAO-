@@ -252,17 +252,17 @@
 
 .popup-modo.modo-0 {
     background: #c0392b;
-    color: white;
+    color: #fff;
 }
 
 .popup-modo.modo-1 {
-    background: #555;
-    color: white;
+    background: #5a5a5a;
+    color: #fff;
 }
 
 .popup-modo.modo-2 {
     background: #27ae60;
-    color: white;
+    color: #fff;
 }
 
 /* Badges de Crítico y Pifia */
@@ -296,9 +296,9 @@
 .badge-critico-absoluto {
     background: linear-gradient(135deg, rgba(209, 171, 82, 0.6), rgba(46, 204, 113, 0.6));
     color: #fff;
-    border: 2px solid #ffd700;
+    border: 2px solid #EBA601;
     font-size: 15px;
-    text-shadow: 0 0 10px #ffd700;
+    text-shadow: 0 0 10px #EBA601;
 }
 
 .badge-pifia {
@@ -335,7 +335,7 @@
 
 .popup-dados-label {
     font-size: 12px;
-    color: #bbb;
+    color: #c9c9c9;
     font-family: 'SAOUI', sans-serif !important;
 }
 
@@ -350,9 +350,9 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    background: #333;
+    background: #4D4D4D;
     border: 1.5px solid #666;
-    color: #bbb;
+    color: #c9c9c9;
     border-radius: 4px;
     font-size: 14px;
     font-weight: bold;
@@ -360,9 +360,9 @@
 }
 
 .dado-chip.dado-seleccionado {
-    background: #4a3e20;
+    background: #4D4D4D;
     border: 2px solid #d1ab52;
-    color: #ffd700;
+    color: #EBA601;
     box-shadow: 0 0 6px rgba(209, 171, 82, 0.6);
     transform: scale(1.1);
 }
@@ -370,7 +370,7 @@
 /* Operación y Total */
 .popup-operacion {
     font-size: 12px;
-    color: #aaa;
+    color: #c9c9c9;
     text-align: center;
     margin-top: 4px;
     margin-bottom: 6px;
@@ -434,38 +434,6 @@
     border-radius: 8px;
 }
 
-#dado {
-    margin-block: 20px;
-    background-color: #4B80B7;
-    color: #053260;
-    border: 5px #4B80B7 outset;
-    font-size: 2em;
-    display: block;
-    width: 100px;
-    text-align: center;
-    font-weight: bold;
-}
-
-#recursos > div {
-    margin-block: 25px;
-    border: 5px grey inset;
-    background-color: lightgray;
-    padding: 5px;
-}
-
-#tiradasDados {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    margin-block: 25px;
-    border: 5px grey inset;
-    background-color: lightgray;
-    padding: 5px;
-}
-
-#tiradasDados > img {
-    width: 200px;
-}
 
 #tiradas > label {
     margin-block: 10px;
@@ -489,7 +457,7 @@
 /* Popup de ataque: arma usada, daño y notas */
 .popup-subtitulo {
     font-size: 12px;
-    color: #cfcfcf;
+    color: #c9c9c9;
     margin: -4px 0 8px;
     font-family: 'SAOUI', sans-serif !important;
 }
@@ -513,7 +481,7 @@
 /* Popup de daño sin tirada (artes): descripción del arte encima del bloque de daño */
 .popup-descripcion {
     font-size: 12px;
-    color: #e8e8e8;
+    color: #f4f4f4;
     line-height: 1.35;
     white-space: pre-wrap;
 }
@@ -547,7 +515,7 @@
 
 .popup-nota {
     font-size: 11px;
-    color: #aaa;
+    color: #c9c9c9;
     font-style: italic;
     margin-top: 4px;
     font-family: 'SAOUI', sans-serif !important;
@@ -593,12 +561,12 @@
 }
 
 .popup-danno.aplicado .popup-aplicar {
-    color: #7fd17f;
+    color: #27ae60;
 }
 
 /* Modo máster: golpe ya recibido por algún personaje que aún se puede recibir en otro (hacerGolpesAplicables) */
 .popup-danno.recibido-varios .popup-aplicar {
-    color: #7fd17f;
+    color: #27ae60;
 }
 
 /* Golpe único (la energía de Aligi) que ya ha cogido otro (marcarCogido en eventos.js) */
@@ -657,7 +625,7 @@
 }
 
 .popup-apoyo.aplicado-alguno .popup-aplicar {
-    color: #7fd17f;
+    color: #27ae60;
 }
 
 /* Comida o poción ofrecida a ti (eventos.js): botón para consumirla con la boca */
@@ -669,19 +637,19 @@
     border: none;
     border-radius: 6px;
     background: #d1ab52;
-    color: #1d1d1d;
+    color: #222;
     font-weight: bold;
     cursor: pointer;
     font-family: 'SAOUI', sans-serif !important;
 }
 
 .btn-consumir-oferta:hover:not(:disabled) {
-    background: #e4c172;
+    background: #EBA601;
 }
 
 .btn-consumir-oferta:disabled {
     background: transparent;
-    color: #7fd17f;
+    color: #27ae60;
     cursor: default;
 }
 

@@ -68,7 +68,7 @@
     font-weight: bold;
     color: #222;
     background: #ffffff;
-    border: 2px solid #555555;
+    border: 2px solid #5a5a5a;
     border-radius: 8px;
     padding: 0;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
@@ -82,7 +82,7 @@
     border-color: #d1ab52;
     outline: none;
     box-shadow: 0 0 6px rgba(209, 171, 82, 0.6);
-    background: #fffdf7;
+    background: #fff;
 }
 
 #atributosDiv .atributo-input::selection {
@@ -204,7 +204,7 @@
 .menu-sao {
     --menu-dorado: #EBA601;
     /* Línea vertical (se desvanece en los extremos) junto a la flecha */
-    --menu-linea: linear-gradient(to bottom, transparent, #6b6b6b 15%, #6b6b6b 85%, transparent) 1;
+    --menu-linea: linear-gradient(to bottom, transparent, #666 15%, #666 85%, transparent) 1;
     position: absolute;
     z-index: 20;
     display: flex;
@@ -246,7 +246,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #111;
+    background: #222;
 }
 
 .menu-sao.a-la-izquierda {
@@ -301,7 +301,7 @@
 }
 
 .opcion-menu-sao:hover {
-    background: #ececec;
+    background: #f4f4f4;
 }
 
 .opcion-menu-sao:focus-visible {
@@ -363,16 +363,16 @@
 
 .menu-sao.con-submenu .opcion-menu-sao:not(.abierta) {
     background: #666;
-    color: #2b2b2b;
+    color: #222;
     box-shadow: none;
 }
 
 .menu-sao.con-submenu .opcion-menu-sao:not(.abierta):hover {
-    background: #727272;
+    background: #888;
 }
 
 .menu-sao.con-submenu .opcion-menu-sao:not(.abierta) .icono-sao {
-    --fondo: #232323;
+    --fondo: #222;
     --glifo: #666;
 }
 
@@ -466,7 +466,7 @@
     text-align: center;
     font-size: 13px;
     font-weight: bold;
-    color: #b8933b;
+    color: #8a6d2a;
 }
 
 .acciones-movimiento {
@@ -490,18 +490,18 @@
 }
 
 .btn-accion:hover:not(:disabled) {
-    background: #b8933b;
+    background: #EBA601;
     transform: translateY(-1px);
 }
 
 .btn-accion:disabled {
-    background: #bbbbbb;
+    background: #c9c9c9;
     cursor: not-allowed;
 }
 
 /* Sigilo activo */
 .btn-accion.activo {
-    background: #555555;
+    background: #4D4D4D;
     box-shadow: inset 0 0 0 2px #d1ab52;
 }
 
@@ -537,7 +537,7 @@
 
 .equipamiento {
     background: #ffffff;
-    border: 1px solid #e2e2e2;
+    border: 1px solid #e3d3a6;
     border-radius: 8px;
     padding: 10px 12px;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.04);
@@ -557,7 +557,7 @@
 .equipamiento-tipo-row label {
     margin: 0;
     font-size: 14px;
-    color: #444;
+    color: #4D4D4D;
 }
 
 .equipamiento-tipo-row select {
@@ -565,8 +565,8 @@
     min-width: 130px;
     padding: 4px 8px;
     border-radius: 6px;
-    border: 1px solid #ccc;
-    background: #fafafa;
+    border: 1px solid #c9c9c9;
+    background: #f4f4f4;
     font-size: 13px;
     outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
@@ -582,7 +582,7 @@
     flex-direction: column;
     gap: 8px;
     padding-top: 6px;
-    border-top: 1px dashed #e5e5e5;
+    border-top: 1px dashed #e3d3a6;
 }
 
 .equipamiento-main-inputs {
@@ -597,7 +597,7 @@
     min-width: 70px;
     padding: 4px 8px;
     font-size: 13px;
-    border: 1px solid #ccc;
+    border: 1px solid #c9c9c9;
     border-radius: 5px;
     outline: none;
 }
@@ -611,7 +611,7 @@
     align-items: center;
     gap: 4px;
     font-size: 12px;
-    color: #555;
+    color: #5a5a5a;
     font-weight: 600;
 }
 
@@ -620,7 +620,7 @@
     text-align: center;
     padding: 3px 4px;
     font-size: 13px;
-    border: 1px solid #ccc;
+    border: 1px solid #c9c9c9;
     border-radius: 5px;
 }
 
@@ -635,7 +635,7 @@
 .subtitulo-elemental {
     font-size: 12px;
     font-weight: 600;
-    color: #555;
+    color: #5a5a5a;
 }
 
 .valores-elementales {
@@ -688,7 +688,7 @@
     cursor: pointer;
     font-size: 13px;
     font-weight: 600;
-    color: #555;
+    color: #5a5a5a;
 }
 
 .acordeon-elemental[open] summary {
@@ -714,7 +714,7 @@
     text-align: center;
     padding: 2px 3px;
     font-size: 13px;
-    border: 1px solid #ccc;
+    border: 1px solid #c9c9c9;
     border-radius: 5px;
 }
 
@@ -857,7 +857,7 @@
 }
 
 .btn-anadir-mod-equipo:hover {
-    background: #b8933b;
+    background: #EBA601;
     transform: scale(1.1);
 }
 
@@ -872,7 +872,7 @@
 
 .listaAccesorios {
     background: #ffffff;
-    border: 1px solid #e2e2e2;
+    border: 1px solid #e3d3a6;
     border-radius: 8px;
     padding: 10px 12px;
 }
@@ -952,7 +952,7 @@
     width: 100%;
     min-height: 120px;
     background: #dce8f9;
-    border: 1px solid #777;
+    border: 1px solid #999999;
     border-radius: 4px;
     padding: 6px;
     font-size: 13px;
@@ -1155,7 +1155,7 @@
     width: 11px;
     height: 5px;
     border-radius: 2px;
-    background: #e6e6e6;
+    background: #d9d9d9;
     transform: skewX(-20deg);
 }
 
@@ -1473,7 +1473,7 @@
     padding: 4px 8px 4px 4px;
     border-left: 4px solid var(--color);
     border-radius: 6px;
-    background: #f3efe3;
+    background: #f4f4f4;
 }
 
 .fila-cantidad-danno[hidden] {
@@ -1494,7 +1494,7 @@
     min-width: 90px;
     font-weight: bold;
     font-size: 13px;
-    color: #4a4a4a;
+    color: #4D4D4D;
 }
 
 .fila-cantidad-danno .form-control {
@@ -1521,7 +1521,7 @@
     margin: 12px 0 0;
     padding: 8px 8px 8px 26px;
     min-height: 2.5em;
-    background: #f3efe3;
+    background: #f4f4f4;
     border-radius: 6px;
     font-size: 13px;
 }
@@ -1568,7 +1568,7 @@
     border: 1px solid #d1ab52;
     border-left-width: 4px;
     border-radius: 5px;
-    background: #fffdf7;
+    background: #fff;
     font-size: 12px;
 }
 
@@ -1595,7 +1595,7 @@
     border: 1px solid #d1ab52;
     border-left-width: 4px;
     border-radius: 5px;
-    background: #fffdf7;
+    background: #fff;
     font-size: 12px;
 }
 
@@ -1614,9 +1614,9 @@
 .arte-pasiva.inactiva {
     cursor: default;
     box-shadow: none;
-    border-color: #bbb;
+    border-color: #c9c9c9;
     background: #f4f4f4;
-    color: #777;
+    color: #666;
 }
 
 .arte-pasiva-cabecera {
@@ -1644,7 +1644,7 @@
 .arte-pasiva-estado {
     padding: 0 7px;
     border-radius: 10px;
-    background: #fbe4e1;
+    background: rgba(192, 57, 43, 0.12);
     color: #c0392b;
     font-size: 11px;
     font-weight: bold;
@@ -1662,18 +1662,18 @@
     font-weight: bold;
 }
 
-.chip-mod-pasiva.positivo { background: #e3f1e4; color: #2e7d32; }
-.chip-mod-pasiva.negativo { background: #fbe4e1; color: #c0392b; }
+.chip-mod-pasiva.positivo { background: rgba(39, 174, 96, 0.12); color: #27ae60; }
+.chip-mod-pasiva.negativo { background: rgba(192, 57, 43, 0.12); color: #c0392b; }
 
 /* Inactiva: el efecto no se aplica, los modificadores salen tachados */
 .arte-pasiva.inactiva .chip-mod-pasiva {
-    background: #e6e6e6;
+    background: #d9d9d9;
     color: #888;
     text-decoration: line-through;
 }
 
 .arte-pasiva-descripcion {
-    color: #555;
+    color: #5a5a5a;
     font-style: italic;
     white-space: pre-wrap;
 }
@@ -1694,7 +1694,7 @@
     min-width: 0;
     padding: 2px 6px;
     font-weight: bold;
-    border: 1px solid #ddd;
+    border: 1px solid #d9d9d9;
     border-radius: 4px;
 }
 
@@ -1747,7 +1747,7 @@
     min-height: 74px;
     padding: 14px 20px;
     border-bottom: none;
-    background: linear-gradient(to bottom, #e4e4e4, #f7f7f7);
+    background: linear-gradient(to bottom, #d9d9d9, #f4f4f4);
 }
 
 .modal-sao .modal-title {
@@ -1790,12 +1790,12 @@
 .modal-pregunta {
     margin-bottom: 8px;
     font-weight: bold;
-    color: #333;
+    color: #4D4D4D;
 }
 
 .modal-nota {
     margin-bottom: 0;
-    color: #555;
+    color: #5a5a5a;
     font-size: 14px;
 }
 
@@ -1811,7 +1811,7 @@
 }
 
 .modal-sao .opcion-danno:not(:has(input:checked)) {
-    background: #f7f7f7;
+    background: #f4f4f4;
 }
 
 .modal-sao .mod-equipo.mod-positivo {
@@ -1823,7 +1823,7 @@
 }
 
 .modal-sao .habilidad-reliquia.en-enfriamiento {
-    border-left-color: #9aa3a4;
+    border-left-color: #999999;
 }
 
 /* Textos en gris en lugar de dorado (y fondos neutros en lugar de crema) */
@@ -1984,7 +1984,7 @@
 
 .ficha-resumen .resumen-valor span {
     flex: 1;
-    color: #555;
+    color: #5a5a5a;
 }
 
 .ficha-resumen .resumen-plegable {
@@ -2016,7 +2016,7 @@
 /* Objetos que no caben en la capacidad del inventario */
 .modal-sao .fila-objeto.sobrante {
     border-color: #c0392b;
-    background: #fdecea;
+    background: rgba(192, 57, 43, 0.12);
 }
 
 .modal-sao .contador-objetos.excedido {
@@ -2028,8 +2028,8 @@
     margin: 0 0 8px;
     padding: 6px 10px;
     border-radius: 4px;
-    background: #fdecea;
-    color: #a12a1e;
+    background: rgba(192, 57, 43, 0.12);
+    color: #c0392b;
     font-size: 14px;
 }
 
@@ -2176,7 +2176,7 @@
 
 .btn-crear-objeto:hover,
 .btn-sao:hover {
-    background: #b8933f;
+    background: #EBA601;
     color: #fbfbfb;
 }
 
@@ -2193,8 +2193,8 @@
     padding: 6px 10px;
     border-left: 4px solid #d1ab52;
     border-radius: 4px;
-    background: #f3efe3;
-    color: #6b5420;
+    background: #f4f4f4;
+    color: #8a6d2a;
     font-size: 13px;
 }
 
@@ -2202,7 +2202,7 @@
     width: 100%;
     min-height: 320px;
     background: #dce8f9;
-    border: 1px solid #777;
+    border: 1px solid #999999;
     border-radius: 4px;
     padding: 6px;
     font-size: 13px;
@@ -2240,7 +2240,7 @@
 .barra-cor input {
     width: 90px;
     padding: 3px 6px;
-    border: 1px solid #c9b88a;
+    border: 1px solid #e3d3a6;
     border-radius: 6px;
 }
 
@@ -2330,7 +2330,7 @@
 }
 
 .objeto-hueco {
-    color: #aaa;
+    color: #888;
     font-size: 13px;
 }
 
@@ -2370,7 +2370,7 @@
 .objeto-descripcion {
     font-size: 12px;
     font-style: italic;
-    color: #555;
+    color: #5a5a5a;
     white-space: pre-wrap;
 }
 
@@ -2407,16 +2407,16 @@
     font-size: 11px;
 }
 
-.req-arte.ok { background: #e3f1e4; color: #2e7d32; }
-.req-arte.no { background: #fbe4e1; color: #c0392b; }
-.req-arte.nota { background: #f3efe3; color: #6b5420; font-style: italic; }
+.req-arte.ok { background: rgba(39, 174, 96, 0.12); color: #27ae60; }
+.req-arte.no { background: rgba(192, 57, 43, 0.12); color: #c0392b; }
+.req-arte.nota { background: #f4f4f4; color: #8a6d2a; font-style: italic; }
 
 .req-arte-grupo {
     padding: 1px 4px 1px 7px;
     border: 1px dashed currentColor;
 }
 
-.req-arte-grupo.ok { color: #2e7d32; }
+.req-arte-grupo.ok { color: #27ae60; }
 .req-arte-grupo.no { color: #c0392b; }
 
 /* Arte equipada que no cumple sus requisitos: sigue equipada pero sin efecto */
@@ -2517,7 +2517,7 @@
 .filtros-catalogo input[type="search"],
 .filtros-catalogo select {
     padding: 4px 6px;
-    border: 1px solid #bbb;
+    border: 1px solid #c9c9c9;
     border-radius: 4px;
 }
 
@@ -2548,7 +2548,7 @@
     cursor: pointer;
     font-size: 13px;
     font-weight: 600;
-    color: #555;
+    color: #5a5a5a;
 }
 
 .notas-artes .texto-modal {
@@ -2630,7 +2630,7 @@
 
 .btn-eleccion {
     padding: 3px 10px;
-    background: #f3e7c6;
+    background: #fff;
     color: #8a6d2a;
     border: 1px solid #d1ab52;
     border-radius: 6px;
@@ -2646,8 +2646,8 @@
 
 .btn-eleccion.cancelar {
     background: none;
-    border-color: #bbb;
-    color: #777;
+    border-color: #c9c9c9;
+    color: #666;
 }
 
 /* Formulario de crear objeto */
@@ -2675,7 +2675,7 @@
 .form-objeto select,
 .form-objeto textarea {
     padding: 4px 6px;
-    border: 1px solid #bbb;
+    border: 1px solid #c9c9c9;
     border-radius: 4px;
     font-family: inherit;
     font-size: 14px;
@@ -2721,12 +2721,12 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 .equipamiento-pocion {
     margin: 0;
     padding: 3px 8px;
-    border-left: 3px solid #8e44ad;
+    border-left: 3px solid #9b59b6;
     border-radius: 4px;
-    background: rgba(142, 68, 173, 0.1);
+    background: rgba(155, 89, 182, 0.1);
     font-size: 12px;
     font-weight: bold;
-    color: #6c3483;
+    color: #5b2c6f;
 }
 
 /* Estados que provoca el arma al acertar (actualizarPocionesArmas) */
@@ -2874,7 +2874,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     margin: 0;
     font-size: 12px;
     font-style: italic;
-    color: #555;
+    color: #5a5a5a;
     white-space: pre-wrap;
 }
 
@@ -2896,7 +2896,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 
 .mods-equipo:empty::before {
     content: "Sin modificadores";
-    color: #aaa;
+    color: #888;
     font-size: 12px;
     font-style: italic;
 }
@@ -2906,10 +2906,10 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     align-items: center;
     gap: 6px;
     padding: 3px 6px;
-    border: 1px solid #e6dcc0;
+    border: 1px solid #e3d3a6;
     border-left: 4px solid #d1ab52;
     border-radius: 4px;
-    background: #fffdf7;
+    background: #fff;
     font-size: 12px;
 }
 
@@ -2967,13 +2967,13 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     padding: 8px;
     border: 1px solid #d1ab52;
     border-radius: 8px;
-    background: #fffdf7;
+    background: #fff;
 }
 
 .tarjeta-accesorio.bloqueada {
     border-style: dashed;
-    border-color: #cccccc;
-    background: #f6f6f6;
+    border-color: #c9c9c9;
+    background: #f4f4f4;
     color: #999999;
 }
 
@@ -2998,7 +2998,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     min-width: 0;
     padding: 3px 6px;
     font-size: 13px;
-    border: 1px solid #ccc;
+    border: 1px solid #c9c9c9;
     border-radius: 5px;
 }
 
@@ -3027,7 +3027,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     padding: 8px 10px;
     border: 1px solid #d1ab52;
     border-radius: 8px;
-    background: #fffdf7;
+    background: #fff;
     cursor: help;
 }
 
@@ -3060,7 +3060,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 .valor-numero {
     font-size: 24px;
     font-weight: bold;
-    color: #333333;
+    color: #4D4D4D;
 }
 
 .valor-numero small {
@@ -3072,7 +3072,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 .valor-nota {
     font-size: 11px;
     font-style: italic;
-    color: #b8933b;
+    color: #8a6d2a;
 }
 
 .valor-combate:not(.con-nota) .valor-nota {
@@ -3128,7 +3128,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 }
 
 .btn-anadir-habilidad:hover {
-    background: #b8933b;
+    background: #EBA601;
     transform: scale(1.1);
 }
 
@@ -3143,7 +3143,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 
 .lista-habilidades-reliquia:empty::before {
     content: attr(data-vacia);
-    color: #aaa;
+    color: #888;
     font-size: 12px;
     font-style: italic;
 }
@@ -3179,16 +3179,16 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     align-items: center;
     gap: 6px;
     padding: 5px 6px;
-    border: 1px solid #d6dbe6;
+    border: 1px solid #e3d3a6;
     border-left: 4px solid #3478bf;
     border-radius: 4px;
-    background: #f7faff;
+    background: #fff;
     font-size: 12px;
 }
 
 .efecto-equipo.pasiva {
-    border-left-color: #6a9b5a;
-    background: #f8fbf6;
+    border-left-color: #27ae60;
+    background: #fff;
     cursor: pointer;
 }
 
@@ -3222,7 +3222,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     line-clamp: 2;
     overflow: hidden;
     font-style: italic;
-    color: #555;
+    color: #5a5a5a;
 }
 
 .btn-usar-efecto,
@@ -3238,7 +3238,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 }
 
 .btn-usar-efecto:disabled {
-    background: #9aa5b1;
+    background: #c9c9c9;
     cursor: not-allowed;
 }
 
@@ -3283,10 +3283,10 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     flex-direction: column;
     gap: 4px;
     padding: 5px 6px 7px;
-    border: 1px solid #e6dcc0;
+    border: 1px solid #e3d3a6;
     border-left: 4px solid #d1ab52;
     border-radius: 4px;
-    background: #fffdf7;
+    background: #fff;
     font-size: 12px;
     overflow: hidden;
 }
@@ -3299,12 +3299,12 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     bottom: 0;
     height: 3px;
     width: calc(var(--enfriamiento) * 100%);
-    background: #7f8c8d;
+    background: #888;
     transition: width 0.3s ease;
 }
 
 .habilidad-reliquia.en-enfriamiento {
-    border-left-color: #9aa3a4;
+    border-left-color: #999999;
 }
 
 /* Dos líneas: [nombre ×] y debajo [Enfr. N ... Usar]; caben también en la tarjeta estrecha de una mano */
@@ -3322,7 +3322,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     padding: 2px 6px;
     font-size: 13px;
     font-weight: bold;
-    border: 1px solid #ccc;
+    border: 1px solid #c9c9c9;
     border-radius: 4px;
 }
 
@@ -3340,7 +3340,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     width: 44px;
     padding: 1px 2px;
     text-align: center;
-    border: 1px solid #ccc;
+    border: 1px solid #c9c9c9;
     border-radius: 4px;
 }
 
@@ -3361,12 +3361,12 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 }
 
 .btn-usar-habilidad:hover:not(:disabled) {
-    background: #c98e00;
+    background: #d1ab52;
     transform: scale(1.05);
 }
 
 .btn-usar-habilidad:disabled {
-    background: #b9b9b9;
+    background: #c9c9c9;
     cursor: not-allowed;
 }
 
@@ -3389,7 +3389,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     padding: 3px 6px;
     font-size: 12px;
     font-family: inherit;
-    border: 1px solid #ddd;
+    border: 1px solid #d9d9d9;
     border-radius: 4px;
     resize: vertical;
 }
@@ -3405,7 +3405,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 .form-online input[type="password"],
 .form-online input[type="text"] {
     padding: 4px 6px;
-    border: 1px solid #bbb;
+    border: 1px solid #c9c9c9;
     border-radius: 4px;
     font-family: inherit;
     font-size: 14px;
@@ -3450,7 +3450,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 
 .texto-online-secundario {
     font-size: 12px;
-    color: #777;
+    color: #666;
 }
 
 .enlaces-online {
@@ -3475,7 +3475,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 }
 
 .btn-cabecera.btn-online-peligro:hover:not(:disabled) {
-    background: #9e2e23;
+    background: #a03024;
 }
 
 .sala-actual {
@@ -3512,7 +3512,7 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
 /* Social: integrante señalado al abrir el grupo desde su barra, y texto de una solicitud recibida */
 .lista-online .fila-online.senalada {
     box-shadow: inset 4px 0 0 #EBA601;
-    background: #fff6dc;
+    background: #f4f4f4;
 }
 
 .fila-online.desconectado .nombre-online {
@@ -3834,7 +3834,7 @@ body.modo-pesadilla .valor-npc[data-valor="puntosArteMax"] {
     min-width: 0;
     max-width: 220px;
     padding: 2px 6px;
-    border: 1px solid #bbb;
+    border: 1px solid #c9c9c9;
     border-radius: 4px;
     background: #dce8f9;
     font-family: inherit;
@@ -3896,7 +3896,7 @@ body:not(.modo-npc) .ficha-npc {
     background: #dce8f9;
     font-size: 20px;
     font-weight: bold;
-    color: #333333;
+    color: #4D4D4D;
 }
 
 /* Tiradas libres del NPC en la ficha (pintarTiradasNpc): tirar, nombre, valor y quitar */
@@ -5333,7 +5333,7 @@ body:not(.modo-master) .solo-master {
 }
 
 .fuente-mod[aria-expanded="true"] .t {
-    color: #ddd;
+    color: #d9d9d9;
 }
 
 .fuente-mod:hover {
@@ -5573,7 +5573,7 @@ body:not(.modo-master) .solo-master {
 
 #divEquipamiento .equipamiento-titulo .inputNombreAccesorio::placeholder {
     font-size: 13px;
-    color: #aaa;
+    color: #888;
 }
 
 /* Desplegable de tipo (solo máster): pastilla */
@@ -5724,12 +5724,12 @@ body:not(.modo-master) #divEquipamiento .equipamiento-mods-header:has(+ .mods-eq
 
 #divEquipamiento .mod-ficha.mod-positivo {
     background: rgba(39, 174, 96, 0.12);
-    color: #1e7e46;
+    color: #27ae60;
 }
 
 #divEquipamiento .mod-ficha.mod-negativo {
     background: rgba(192, 57, 43, 0.12);
-    color: #a03224;
+    color: #c0392b;
 }
 
 /* Máster: filas editables (atributo en rejilla, valor con − / + y papelera) */

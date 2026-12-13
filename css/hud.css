@@ -14,7 +14,7 @@
 .sao-bar-main {
     display: flex;
     height: 48px;
-    background: #4a4a4a;
+    background: #4D4D4D;
     clip-path: polygon(0 0, 100% 0, 95% 100%, 0 100%);
     align-items: center;
     padding-left: 15px;
@@ -29,7 +29,7 @@
 .sao-input-nombre {
     background: transparent !important;
     border: none !important;
-    color: white !important;
+    color: #fff !important;
     font-family: 'SAOUI', sans-serif !important;
     font-size: 26px !important;
     font-weight: bold;
@@ -59,7 +59,7 @@
     width: 100%;
     height: 20px;
     background: #222;
-    border: 2px solid #ddd;
+    border: 2px solid #d9d9d9;
     position: relative;
     cursor: pointer;
     clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%);
@@ -97,7 +97,7 @@
     width: 70%;
     height: 8px;
     background: #222;
-    border: 1px solid #ddd;
+    border: 1px solid #d9d9d9;
     position: relative;
     clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%);
 }
@@ -111,9 +111,9 @@
 }
 
 .btn-arte {
-    background: #4a4a4a;
-    border: 2px solid #ddd;
-    color: white;
+    background: #4D4D4D;
+    border: 2px solid #d9d9d9;
+    color: #fff;
     font-family: 'SAOUI', sans-serif;
     font-size: 16px;
     line-height: 0.8;
@@ -124,7 +124,7 @@
 }
 
 .btn-arte:hover {
-    background: #ddd;
+    background: #d9d9d9;
     color: #222;
 }
 
@@ -141,7 +141,7 @@
 
 .sao-sub-content {
     background: #888;
-    color: white;
+    color: #fff;
     font-family: 'SAOUI', sans-serif;
     font-size: 18px;
     padding: 4px 12px;
@@ -152,7 +152,7 @@
     justify-content: flex-end;
     row-gap: 2px;
     min-width: 0;
-    border: 2px solid #ddd;
+    border: 2px solid #d9d9d9;
     border-top: none;
 }
 
@@ -174,7 +174,7 @@
 }
 
 .sao-sub-grupo + .sao-sub-grupo {
-    border-left: 2px solid #ddd;
+    border-left: 2px solid #d9d9d9;
 }
 
 /* Número actual pegado a su máximo: "0 / 3", "18 / 18" */
@@ -188,7 +188,7 @@
 .sao-input-nivel {
     background: transparent !important;
     border: none !important;
-    color: white !important;
+    color: #fff !important;
     font-family: 'SAOUI', sans-serif !important;
     font-size: 18px !important;
     outline: none;
@@ -243,7 +243,7 @@
 .sao-input-exp {
     background: transparent !important;
     border: none !important;
-    color: #4a4a4a !important;
+    color: #4D4D4D !important;
     font-family: 'SAOUI', sans-serif !important;
     font-size: 13px !important;
     outline: none;
@@ -273,7 +273,7 @@
     max-width: 180px;
     height: 12px;
     background: #222;
-    border: 2px solid #ddd;
+    border: 2px solid #d9d9d9;
     position: relative;
     cursor: pointer;
     clip-path: polygon(0 0, 100% 0, 96% 100%, 0 100%);
@@ -288,7 +288,7 @@
 }
 
 .sao-exp-text {
-    color: #4a4a4a;
+    color: #4D4D4D;
     font-family: 'SAOUI', sans-serif;
     font-size: 13px;
     display: flex;
@@ -379,9 +379,9 @@
     height: 28px;
     padding: 0 18px 0 10px;
     border: 0;
-    background: #4a4a4a;
+    background: #4D4D4D;
     clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
-    color: white;
+    color: #fff;
     font-family: 'SAOUI', sans-serif;
     font-size: 16px;
     text-align: left;
@@ -392,7 +392,7 @@
 
 .hud-grupo-fila:hover,
 .hud-grupo-fila:focus-visible {
-    background: #5c5c5c;
+    background: #5a5a5a;
     outline: none;
 }
 
@@ -426,7 +426,7 @@
     position: relative;
     height: 12px;
     background: #222;
-    border: 2px solid #ddd;
+    border: 2px solid #d9d9d9;
     clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%);
 }
 
@@ -435,7 +435,7 @@
     width: 70%;
     height: 5px;
     background: #222;
-    border: 1px solid #ddd;
+    border: 1px solid #d9d9d9;
     clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%);
 }
 
@@ -516,8 +516,8 @@
     padding: 2px 12px 3px;
     border: 0;
     border-radius: 0 0 6px 6px;
-    background: #4a4a4a;
-    color: white;
+    background: #4D4D4D;
+    color: #fff;
     font-family: 'SAOUI', sans-serif;
     font-size: 13px;
     cursor: pointer;
@@ -576,7 +576,7 @@
 }
 
 .hud-grupo-fila.activo {
-    background: #5c5c5c;
+    background: #5a5a5a;
     cursor: default;
 }
 
@@ -691,7 +691,7 @@
 /* Turno (actualizarBrilloTurno en interfaz.js; filas en actualizarHudGrupo y actualizarHudMaster): el fondo gris
    del HUD (nombre, vida y PA) y la fila del grupo o de la cabecera del máster parpadean en un gris más claro */
 @keyframes parpadeo-turno {
-    0%, 100% { background: #4a4a4a; }
+    0%, 100% { background: #4D4D4D; }
     50% { background: #888; }
 }
 
@@ -768,7 +768,7 @@
 .bloque-jefe {
     position: relative;
     padding: 5px 10px 7px 22px;
-    background: #4a4a4a;
+    background: #4D4D4D;
     color: #FBFBFB;
     clip-path: polygon(4% 0, 100% 0, 100% 100%, 0 100%);
     filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.3));

@@ -58,7 +58,7 @@
     font-size: 12px;
     padding: 1px 4px;
     background: #dce8f9;
-    border: 1px solid #777;
+    border: 1px solid #999999;
     border-radius: 4px;
     cursor: pointer;
 }
@@ -73,9 +73,9 @@
 
 /* Botones +/- estilo SAO */
 .btn-hab {
-    background: #4a4a4a;
-    border: 1px solid #bbb;
-    color: white;
+    background: #4D4D4D;
+    border: 1px solid #c9c9c9;
+    color: #fff;
     font-family: 'SAOUI', sans-serif;
     font-size: 14px;
     font-weight: bold;
@@ -131,15 +131,15 @@
 }
 
 .hab-efectivo.sube {
-    color: #1e7a3c;
-    background: rgba(46, 160, 87, 0.12);
-    border-color: rgba(46, 160, 87, 0.55);
+    color: #27ae60;
+    background: rgba(39, 174, 96, 0.12);
+    border-color: rgba(39, 174, 96, 0.55);
 }
 
 .hab-efectivo.baja {
-    color: #c62828;
-    background: rgba(229, 57, 53, 0.1);
-    border-color: rgba(229, 57, 53, 0.55);
+    color: #c0392b;
+    background: rgba(192, 57, 43, 0.1);
+    border-color: rgba(192, 57, 43, 0.55);
 }
 
 /* Fuera de zona segura no se reparten puntos: los campos quedan de solo lectura */
@@ -151,7 +151,7 @@
     margin-left: 8px;
     font-size: 12px;
     font-weight: normal;
-    color: #ffe680;
+    color: #fff;
 }
 
 /* Contador en la cabecera */
@@ -163,7 +163,7 @@
 }
 
 .contador-puntos-hab strong {
-    color: #ffe680;
+    color: #fff;
 }
 
 .habilidades-grid {
