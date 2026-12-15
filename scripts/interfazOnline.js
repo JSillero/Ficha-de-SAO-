@@ -604,10 +604,18 @@ async function pintarMisSalas() {
     }
 }
 
+/** Modo máster: ¿llevar a la sala los personajes de la sesión sin sala? (casilla de #modalSala, solo para esta entrada) */
+export const llevarPersonajesAlEntrar = () => Boolean(el("salaLlevarPersonajes")?.checked);
+
 function entrar(operacion) {
     operar("avisoSala", async () => {
         await instanciaNubeLista; // con la instancia del personaje ya recuperada de la nube
-        const { sala } = await operacion();
+        let sala;
+        try {
+            ({ sala } = await operacion());
+        } finally {
+            el("salaLlevarPersonajes").checked = false;
+        }
         el("salaCodigo").value = "";
         el("salaNombreNueva").value = "";
         cerrar("modalSala");

@@ -1,11 +1,14 @@
 /* Personajes del máster (modo ?master), sin DOM. Es la caché del modo máster, en localStorage:
  *   "fichaSAO.master" (índice, pequeño):
- *     { activo, personajes: { <idPersonaje>: { idNube, resumen, campana? } }, sesiones: { <código de sala o "local">: [id] } }
+ *     { activo, activos: { <sesión>: id }, personajes: { <idPersonaje>: { idNube, resumen, campana? } },
+ *       sesiones: { <código de sala o "local">: [id] } }
  *   "fichaSAO.master.pj.<idPersonaje>" (uno por personaje): { json, guardada, nube }
  * - json: la ficha tal como está; guardada: la última copia guardada o cargada (aviso de cambios sin guardar);
  *   nube: la última copia subida a la nube (se suben solo los que han cambiado); idNube: su id en la nube.
  * - resumen: lo que pinta la cabecera, calculado al guardar (así no hay que cargar cada ficha).
- * - sesiones: qué personajes están en la cabecera. "local" sin sala propia; con ella, el código de la sala.
+ * - sesiones: qué personajes están en la cabecera. "local" sin sala propia; con ella, el código de la sala. Cada sesión
+ *   tiene los suyos: al cambiar de sesión no se arrastra nada (salvo "llevar" al entrar en una sala).
+ * - activo: el de la ficha; activos: el último usado en cada sesión (sin él, de antes: activo es el de "local").
  * Cada personaje va en su propia clave para que escribir el activo (en cada cambio) no reescriba los demás.
  * Echar un personaje de la sesión no lo borra: sigue guardado y se puede volver a añadir.
  * - campana: la campaña (campanas.js) de la sala en la que se usó; va en el índice y no en la ficha, así no cambia el
@@ -38,6 +41,12 @@ function leer() {
         indice.sesiones[clave] = Array.isArray(ids) ? [...new Set(ids)].filter(id => indice.personajes[id]) : [];
     }
     if (!indice.personajes[indice.activo]) indice.activo = null;
+    if (!indice.activos || typeof indice.activos !== "object") {
+        indice.activos = indice.activo ? { [SESION_LOCAL]: indice.activo } : {};
+    }
+    for (const [clave, id] of Object.entries(indice.activos)) {
+        if (!indice.personajes[id]) delete indice.activos[clave];
+    }
     return indice;
 }
 
@@ -110,14 +119,26 @@ function resumenDeJson(json) {
     return resumenDe(pj);
 }
 
-/** Sesión actual: "local" o el código de una sala propia. El personaje activo siempre está en ella. */
-export function setClaveSesion(clave) {
+/**
+ * Sesión actual: "local" o el código de una sala propia. No arrastra el personaje de la ficha: cada sesión tiene los
+ * suyos. llevar: añade a esta sesión los de la local (los mismos personajes, no copias).
+ * Devuelve el que debe ir en la ficha (el último usado en esta sesión, o el primero), o null si está vacía.
+ */
+export function setClaveSesion(clave, { llevar = false } = {}) {
     claveSesion = clave || SESION_LOCAL;
     const d = leer();
-    if (d.activo && !sesion().includes(d.activo)) {
-        sesion().push(d.activo);
-        escribirIndice();
+    if (llevar && claveSesion !== SESION_LOCAL) {
+        const antes = sesion().length;
+        (d.sesiones[SESION_LOCAL] ?? []).forEach(id => { if (!sesion().includes(id)) sesion().push(id); });
+        if (sesion().length !== antes) escribirIndice();
     }
+    return elegidoEnSesion();
+}
+
+/** El que debe ir en la ficha en la sesión actual: el último usado en ella, o el primero; null si está vacía */
+export function elegidoEnSesion() {
+    const ultimo = leer().activos[claveSesion];
+    return ultimo && enSesion(ultimo) ? ultimo : (sesion()[0] ?? null);
 }
 export const getClaveSesion = () => claveSesion;
 
@@ -237,6 +258,7 @@ export function setActivo(id) {
     const d = leer();
     if (!d.personajes[id]) return;
     d.activo = id;
+    d.activos[claveSesion] = id;
     if (!sesion().includes(id)) sesion().push(id);
     escribirIndice();
 }
@@ -300,6 +322,7 @@ export function borrarSesion(clave) {
     const solos = soloEnSesion(clave);
     const d = leer();
     delete d.sesiones[clave];
+    delete d.activos[clave];
     escribirIndice();
     return solos.filter(p => borrar(p.id));
 }
@@ -312,6 +335,9 @@ export function borrar(id) {
     for (const ids of Object.values(d.sesiones)) {
         const i = ids.indexOf(id);
         if (i >= 0) ids.splice(i, 1);
+    }
+    for (const [clave, activo] of Object.entries(d.activos)) {
+        if (activo === id) delete d.activos[clave];
     }
     try { localStorage.removeItem(clavePj(id)); } catch { /* sin almacenamiento */ }
     escribirIndice();

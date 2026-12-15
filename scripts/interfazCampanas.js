@@ -207,7 +207,7 @@ const textoContenido = ({ npc: n, objetos: o, artes: a }) => [
 async function antesDeSalir(sala) {
     if (!ctx.esMaster || !soyMasterDeSala() || !configSala().prueba) return null;
     const campana = campanaSala();
-    const solos = master.soloEnSesion(sala.codigo).filter(p => !p.activo);
+    const solos = master.soloEnSesion(sala.codigo); // al salir, la ficha vuelve a la sesión sin sala: también se borra el de la pantalla
     let otras = 0;
     try {
         otras = (await misSalasOnline()).filter(s => s.codigo !== sala.codigo && s.campana?.id === campana?.id).length;

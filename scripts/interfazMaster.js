@@ -12,7 +12,7 @@ import {
     htmlFilaHud, rellenarFilaHud, comprobarPlegadoHud, motivoNombreNoDisponible, motivoNombreSala, getEstadoOnline,
     getSalaMaster, publicarPersonajesMaster, echarPersonajeSala, mensajeErrorOnline, pedirFichaJugador,
     ocultarPersonajeSala, claveOcultoSala, leerCompendioNube, guardarCompendioNube, haySesionOnline, alCambiarSesionOnline,
-    salirPorMuerte, getTodosPersonajesSala
+    salirPorMuerte, getTodosPersonajesSala, llevarPersonajesAlEntrar
 } from "./interfazOnline.js";
 import { emitirPrivado, registrarManejador } from "./eventos.js";
 import { PROFESIONES, VALORES_COMBATE, estadisticasProtagonista, estadisticasSinUnderworld, estadisticasConUnderworld,
@@ -99,7 +99,7 @@ export function guardarActivo(ficha, guardada) {
 
 /** Al arrancar: pone en la ficha el último personaje usado. Devuelve false si no hay ninguno guardado. */
 export function restaurarMaster() {
-    const id = master.getActivo() ?? master.idsEnSesion()[0] ?? master.todos()[0]?.id;
+    const id = master.elegidoEnSesion() ?? master.getActivo() ?? master.todos()[0]?.id;
     const datos = id && master.datosPersonaje(id);
     if (!datos?.json) return false;
     try {
@@ -205,10 +205,47 @@ function listaSala(registro) {
 /** servicio.js lo llama al entrar en su sala: pasa a la sesión de esa sala (con los que ya tenía en su
  *  registro y guardados aquí) y devuelve los personajes que entran */
 export function proveedorSala({ codigo, registro, uid }) {
-    master.setClaveSesion(codigo);
-    Object.keys(registro?.[uid] ?? {}).forEach(id => master.anadirASesion(id));
+    // Se llama también al refrescar la sala: solo la primera vez (otra sesión) se cambia de personaje
+    if (codigo !== master.getClaveSesion()) {
+        pasarASesion(codigo, { llevar: llevarPersonajesAlEntrar(), ids: Object.keys(registro?.[uid] ?? {}) });
+    }
     queueMicrotask(actualizarHudMaster);
     return listaSala(registro);
+}
+
+/* Cambia de sesión sin arrastrar personajes: la ficha pasa al último de la sesión de destino (o a uno en blanco si
+   está vacía). llevar: añade los de la sesión sin sala. ids: los que ya tenía en el registro de la sala */
+function pasarASesion(clave, { llevar = false, ids = [] } = {}) {
+    ctx.comprobarCambios(); // el de la ficha se guarda en la sesión de origen
+    master.setClaveSesion(clave, { llevar });
+    ids.forEach(id => master.anadirASesion(id));
+    const id = master.elegidoEnSesion();
+    if (!id) {
+        crearEnBlanco();
+        return;
+    }
+    const datos = master.datosPersonaje(id);
+    if (!datos?.json) return;
+    master.setActivo(id);
+    if (ctx.lectura() || id !== ctx.personaje().idPersonaje) ctx.abrirFicha(datos.json, datos.guardada ?? "");
+}
+
+/* Sesión sin personajes (sala nueva): uno en blanco con nombre libre, y se abre su perfil al cerrarse la ventana de la sala */
+function crearEnBlanco() {
+    const pj = new PJ();
+    let nombre = "Nuevo personaje";
+    for (let n = 2; master.nombreUsado(nombre); n++) nombre = `Nuevo personaje ${n}`;
+    pj.nombre = nombre;
+    const json = pj.toJSONString();
+    master.guardar(pj.idPersonaje, { json, guardada: json });
+    master.setActivo(pj.idPersonaje);
+    ctx.abrirFicha(json, json);
+    const ventana = el("modalSala");
+    if (ventana?.classList.contains("show")) {
+        ventana.addEventListener("hidden.bs.modal", () => abrirPerfilMaster(), { once: true });
+    } else {
+        setTimeout(() => abrirPerfilMaster(), 0);
+    }
 }
 
 /** Al entrar o salir de una sala: la sesión es la de su sala, o la local */
@@ -216,7 +253,7 @@ export function alCambiarSala() {
     if (!ctx) return;
     const sala = getSalaMaster();
     const clave = sala ? getEstadoSalaCodigo() : master.SESION_LOCAL;
-    if (clave && clave !== master.getClaveSesion()) master.setClaveSesion(clave);
+    if (clave && clave !== master.getClaveSesion()) pasarASesion(clave);
     firmaHud = null;
     actualizarHudMaster();
 }
