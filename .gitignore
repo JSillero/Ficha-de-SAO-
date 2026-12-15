@@ -29,3 +29,6 @@ conversor-salida/
 
 # Fichas de protagonistas para equilibrar (skills de SAO)
 contexto-sao/
+
+# Pruebas manuales para el usuario (.claude/skills/pruebas-sao)
+pruebas-sao/

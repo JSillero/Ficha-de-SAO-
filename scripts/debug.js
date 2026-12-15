@@ -5,6 +5,8 @@
 import PJ, { ESTADOS_LISTA, HABILIDADES_UNDERWORLD, HABILIDADES_LISTA } from "./PJ.js";
 import Equipamiento, { esArmaFuego } from "./equipamiento.js";
 import Modificador, { TURNOS_PERMANENTE } from "./modificador.js";
+import * as IR from "./inventarioRapido.js";
+import { aplicarApartados } from "./inventarioRapido.js";
 import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado } from "./objetos.js";
 import { cargarEfectos } from "./efectosEquipo.js";
 import { puedeBloquear, bloquearConEscudo, levantarEscudo, golpeDeArteBloqueable, artesParaBloquear, bloquearArte, pasivasAlBloquear, golpeDevuelto } from "./escudo.js";
@@ -936,4 +938,63 @@ export function ejecutarDebug(personaje, documento = document) {
         interfaz: verificarInterfaz(personaje, documento),
         avisos: validarFicha(personaje)
     };
+}
+
+/* Inventario rápido del máster (inventarioRapido.js): los casos de la demo. Lista de fallos (vacía si todo va bien) */
+export function comprobarInventarioRapido() {
+    const fallos = [];
+    const nuevo = (nombre, nivel = 20) => {
+        const pj = new PJ();
+        pj.nombre = nombre;
+        pj.nivel = nivel;
+        pj.calcularCaracteristicas();
+        return pj;
+    };
+    const a = nuevo("A");
+    const b = nuevo("B");
+    a.inventario[0] = cargarObjeto({ tipo: "pocion", nombre: "Poción", cantidad: 4 });
+    a.inventario[1] = cargarObjeto({ tipo: "equipo", nombre: "Espadón", cantidad: 1, equipo: { tipo: "espadon" } });
+    a.inventario[2] = cargarObjeto({ tipo: "equipo", nombre: "Cuchillo", cantidad: 1, equipo: { tipo: "cuchillo" } });
+    a.artes.push(cargarArte({ id: "prueba-corte", nombre: "Corte", ranuras: 1 }));
+    const e = IR.crearEstado();
+    IR.anadirPanelPersonaje(e, { clave: "a", fuente: "master", json: a.toJSONString() });
+    IR.anadirPanelPersonaje(e, { clave: "b", fuente: "master", json: b.toJSONString() });
+    IR.ponerComun(e, { objetos: [], artes: [], haySala: false });
+    const pa = () => IR.panelDe(e, "a").pj;
+    const pb = () => IR.panelDe(e, "b").pj;
+    const inv = (dir) => ({ panel: dir[0], zona: "inventario", indice: dir[1] });
+
+    IR.soltar(e, inv(["a", 0]), inv(["b", 2]), {});
+    if (pa().inventario[0]?.cantidad !== 3 || pb().inventario[2]?.cantidad !== 1) fallos.push("Sin Ctrl no mueve una sola unidad.");
+    IR.soltar(e, inv(["a", 0]), inv(["b", 2]), { pila: true });
+    if (pa().inventario[0] || pb().inventario[2]?.cantidad !== 4) fallos.push("Con Ctrl no mueve la pila (y la apila con la otra).");
+    pb().manoIzquierda = new Equipamiento("Escudo", "", "escudo");
+    e.version++;
+    const motivo = IR.motivoSoltar(e, inv(["a", 1]), { panel: "b", zona: "equipo", ranura: "manoDerecha" });
+    if (!motivo) fallos.push("Deja poner un arma a dos manos con la otra mano ocupada.");
+    pb().manoIzquierda = new Equipamiento("", "", "");
+    e.version++;
+    IR.soltar(e, inv(["a", 1]), { panel: "b", zona: "equipo", ranura: "manoDerecha" });
+    if (pb().manoDerecha?.nombre !== "Espadón") fallos.push("No equipa el espadón en la mano vacía.");
+    IR.soltar(e, inv(["a", 2]), { panel: "b", zona: "equipo", ranura: "manoDerecha" });
+    if (pb().manoDerecha?.nombre !== "Cuchillo" || pa().inventario[2]?.nombre !== "Espadón") fallos.push("El equipo no se intercambia con el origen.");
+    IR.soltar(e, inv(["a", 2]), { panel: "b", zona: "equipo", ranura: "manoDerecha" }, { dar: true });
+    if (pa().inventario[2] || !pb().inventario.some(o => o?.nombre === "Cuchillo")) fallos.push("Con Dar, lo sustituido no va al inventario de quien recibe.");
+    IR.soltar(e, { panel: "a", zona: "sinEquipar", indice: 0 }, { panel: "a", zona: "memoria", indice: 0 });
+    if (!pa().artes[0]?.equipada) fallos.push("No equipa el arte en la memoria.");
+    IR.soltar(e, { panel: "a", zona: "memoria", indice: 0 }, { panel: "b", zona: "sinEquipar", indice: 0 });
+    if (pa().artes.length !== 1 || pb().artes.length !== 1) fallos.push("Sin Dar, el arte no se copia.");
+    if (!IR.motivoSoltar(e, { panel: "a", zona: "memoria", indice: 0 }, { panel: "b", zona: "sinEquipar", indice: 0 })) fallos.push("Deja dar un arte que ya tiene.");
+    if (!IR.motivoSoltar(e, { panel: "a", zona: "memoria", indice: 0 }, { panel: "comun", zona: "catalogo" })) fallos.push("Sin sala deja añadir al catálogo.");
+    IR.soltar(e, { panel: "b", zona: "equipo", ranura: "manoDerecha" }, { panel: "comun", zona: "comunes" });
+    if (e.comun.objetos[0]?.nombre !== "Espadón" || !e.comun.objetos[0].oculto || !pb().manoDerecha?.tipo) fallos.push("A objetos comunes no se copia oculto (o se quita del personaje).");
+    const tocados = Object.keys(IR.apartadosTocados(IR.panelDe(e, "b"))).sort().join(",");
+    if (tocados !== "artes,equipo,inventario") fallos.push(`Apartados tocados de B: ${tocados} (esperado artes,equipo,inventario).`);
+    while (IR.deshacer(e)) { /* hasta el principio */ }
+    if (pa().inventario[0]?.cantidad !== 4 || pb().artes.length || e.comun.objetos.length) fallos.push("Deshacer no vuelve al principio.");
+    // Los apartados recibidos se aplican validados
+    const c = nuevo("C");
+    aplicarApartados(c, { inventario: [{ tipo: "comida", nombre: "Pan", cantidad: 99 }, "basura"], valores: { cor: -5, vida: 99999 } });
+    if (c.inventario[0]?.nombre !== "Pan" || c.cor !== 0 || c.vida !== c.vidaMax) fallos.push("aplicarApartados no valida lo recibido.");
+    return fallos.map(f => `Inventario rápido: ${f}`);
 }

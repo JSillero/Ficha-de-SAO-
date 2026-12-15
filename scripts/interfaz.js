@@ -23,7 +23,7 @@ import {
     describirEnergia, guardarEnMano, dannoEnergia, PLAYS_ENERGIA, DEDOS_MANO
 } from "./sacro.js";
 import { inicializarSacro, abrirSacro, actualizarSacro, aplicarResultadoHechizo, aplicarAmbienteSacro, abrirTransfusion, recibirTransfusion } from "./interfazSacro.js";
-import { idsEnSesion } from "./personajesMaster.js";
+import { idsEnSesion, todos as todosMaster, datosPersonaje as datosPersonajeMaster, enSesion as enSesionMaster } from "./personajesMaster.js";
 import {
     esCristalMascota, pjDeCristal, guardarPjEnCristal, mascotaInvocada, resumenCristal, idMascotaDeCristal, motivoNoInvocar,
     motivoNoGuardar as motivoNoGuardarMascota, invocar as invocarMascota, guardar as guardarMascota, agrietar, descansarMascotas,
@@ -65,7 +65,7 @@ import { escaparHtml } from "./html.js";
 import { getInstancia } from "./instancia.js";
 import { inicializarVentanas, abrirCapa, cerrarCapa } from "./ventanas.js";
 import {
-    inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, pedirFichaJugador, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
+    inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, pedirFichasJugadores, enviarCambiosMaster, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
     abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
     guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
     esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote,
@@ -81,21 +81,25 @@ import { inicializarMaster, restaurarMaster, guardarActivo as guardarActivoMaste
     alIniciarTurno as alIniciarTurnoMaster, getUltimoTurno as getUltimoTurnoMaster, htmlUnderworldLectura,
     leerPersonaje as leerPersonajeMaster, conPersonaje as conPersonajeMaster, tamanoPaginaCompendio,
     retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando, candidatosExportarGrupo,
-    personajesDificultad } from "./interfazMaster.js";
+    personajesDificultad, subirCompendio } from "./interfazMaster.js";
 import { inicializarDificultad, abrirConfigDificultad } from "./interfazDificultad.js";
 import { habilidadesTirada, CARACTERISTICA_HABILIDAD } from "./dificultad.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
 import { pisoDeNivel, expSegunPiso, esPisoInferior, EXP_PISO_INFERIOR } from "./pisos.js";
-import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos } from "./interfazCompendioObjetos.js";
+import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos, subirObjetosComunes } from "./interfazCompendioObjetos.js";
 import { inicializarPaqueteMaster, abrirExportarMaster, abrirExportarGrupo, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
 import { inicializarTrueque, comprobarTruequeColgado } from "./interfazTrueque.js";
 import { inicializarRecompensas, abrirRecompensasMaster, MAX_OBJETOS_RECOMPENSA, MAX_PA_PV } from "./interfazRecompensas.js";
+import { inicializarInventarioRapido, abrirInventarioRapido } from "./interfazInventarioRapido.js";
+import { aplicarApartados, pjDeJson } from "./inventarioRapido.js";
+import { devolverOferta } from "./trueque.js";
+import { devolverMateriales } from "./creacion.js";
 import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPendientes, abrirHistorialCreaciones,
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
 import { reproducir, iniciarBucle, pararBucle, precargarSonidos, estaSilenciado, setSilenciado } from "./sonidos.js";
-import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarHemorragia, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad } from "./debug.js";
+import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarHemorragia, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad, comprobarInventarioRapido } from "./debug.js";
 import {
     descargarCatalogo, copiarDelCatalogo, estadoRequisitos, motivoRequisitos, ranurasUsadas, PARTES_USO_ARTE,
     equiparArte, desequiparArte, motivoNoEquiparArte, motivoNoDesequiparArte, usarArte, motivoNoUsarArte, partesDeArte,
@@ -423,7 +427,8 @@ document.addEventListener("hide.bs.modal", (e) => {
 /* Botones redondos del pie de las ventanas: aceptar (azul) y cancelar (rosa) */
 function inicializarBotonesModales() {
     document.querySelectorAll(".btn-modal-sao").forEach(boton => {
-        boton.innerHTML = iconoSao(boton.classList.contains("aceptar") ? "aceptar" : "cancelar");
+        // data-icono: otro glifo (p. ej. deshacer en el inventario rápido)
+        boton.innerHTML = iconoSao(boton.dataset.icono || (boton.classList.contains("aceptar") ? "aceptar" : "cancelar"));
     });
 }
 
@@ -1210,6 +1215,35 @@ function reenviarArtesPrestadas() {
 /* Recompensas del máster (interfazRecompensas.js) ________________________________
  * Se aplican al personaje de esa instancia: EXP (puede subir de nivel), Cor, desbloqueos de arte (desbloqueosArteExtra),
  * PA y PV (hasta su máximo; los PV con curarAMano, también con Anticuración) y los objetos a su botín, que se abre solo. Valida lo recibido: puede venir de la sala. */
+/* Cambios del máster desde su inventario rápido (evento cambiosMaster, interfazOnline.js): sustituyen los apartados
+   tocados de la ficha de esta pestaña. Un trueque o una creación a medias se cancelan: lo apartado vuelve después,
+   encima de lo que ha dejado el máster (él no lo veía). */
+function aplicarCambiosMaster(apartados) {
+    if (lectura || MODO_MASTER) return;
+    const pj = personaje;
+    const trueque = pj.trueque;
+    const creacion = pj.creacion;
+    const hechos = aplicarApartados(pj, apartados);
+    if (!hechos.length) return;
+    const devuelto = [];
+    if (trueque) {
+        pj.trueque = null;
+        if (trueque.mia) devuelto.push(...devolverOferta(pj, trueque.mia));
+        bootstrap.Modal.getInstance(document.getElementById("modalTrueque"))?.hide();
+    }
+    if (creacion) {
+        pj.creacion = null;
+        devuelto.push(...devolverMateriales(pj, creacion.materiales));
+    }
+    pj.calcularCaracteristicas();
+    actualizarTodo();
+    const cancelado = [trueque ? "tu trueque" : "", creacion ? "tu creación de objeto" : ""].filter(Boolean).join(" y ");
+    mostrarPopupInfo("El máster ha cambiado tu ficha", [
+        ...(cancelado ? [escaparHtml(`Se ha cancelado ${cancelado}: lo apartado vuelve a tu ficha.`)] : []),
+        ...devuelto.map(escaparHtml)
+    ]);
+}
+
 function aplicarRecompensa(instancia, datos) {
     const exp = cantidadSegura(datos?.exp);
     const cor = cantidadSegura(datos?.cor);
@@ -7086,6 +7120,8 @@ function inicializarMenuInventario() {
         return huecos.length ? [{ clave: "cinturon", etiqueta: `Cinturón (${huecos.filter(h => h.objeto).length}/${huecos.length})`, icono: "cinturon" }] : [];
     };
     const trueque = { clave: "trueque", etiqueta: "Trueque", icono: "trueque" };
+    // Modo máster: mover objetos y artes entre varios personajes a la vez (interfazInventarioRapido.js; también en modo lectura)
+    const rapido = () => (MODO_MASTER ? [{ clave: "inventarioRapido", etiqueta: "Inventario rápido", icono: "inventarioRapido" }] : []);
     // Modo máster: peticiones de creación de objetos sin resolver (interfazCreacion.js)
     const creaciones = () => [
         ...(MODO_MASTER && creacionesPendientes() ? [{ clave: "creaciones", etiqueta: `Creaciones pendientes (${creacionesPendientes()})`, icono: "material" }] : []),
@@ -7099,7 +7135,7 @@ function inicializarMenuInventario() {
         menu: document.getElementById("menuInventario"),
         // Los NPC solo tienen inventario (sin límite)
         // (y el trueque, si el máster se lo ha permitido)
-        opciones: () => personaje.esNpc ? [{ clave: "inventario", etiqueta: "Inventario", icono: "inventario" }, ...(personaje.permitirTrueque ? [trueque] : []), ...creaciones()] : [
+        opciones: () => personaje.esNpc ? [{ clave: "inventario", etiqueta: "Inventario", icono: "inventario" }, ...(personaje.permitirTrueque ? [trueque] : []), ...rapido(), ...creaciones()] : [
             { clave: "inventario", etiqueta: "Inventario", icono: "inventario" },
             ...cinturon(),
             { clave: "objetosClave", etiqueta: `Objetos clave (${personaje.objetosClave.length})`, icono: "llave" },
@@ -7107,6 +7143,7 @@ function inicializarMenuInventario() {
             // Solo mientras haya botín de un NPC por recoger
             ...(personaje.botin?.length ? [{ clave: "botin", etiqueta: `Botín (${personaje.botin.length})`, icono: "cor" }] : []),
             trueque,
+            ...rapido(),
             ...creaciones()
         ],
         alElegir: (clave, menu) => {
@@ -7116,6 +7153,7 @@ function inicializarMenuInventario() {
             if (clave === "creaciones") return abrirCreacionesMaster();
             if (clave === "magia") return abrirHechizosMaster();
             if (clave === "recompensas") return abrirRecompensasMaster();
+            if (clave === "inventarioRapido") return abrirInventarioRapido();
             const ventana = document.getElementById(ventanas[clave]);
             ventana.dataset.sinSonidoAbrir = "1";
             bootstrap.Modal.getOrCreateInstance(ventana).show();
@@ -11061,6 +11099,8 @@ function inicializarDebug() {
         comprobarHemorragia,
         // Resistencias en %, modificadores de ventaja / crítico fácil y artes con dado (listas de fallos)
         comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad,
+        // Inventario rápido del máster (inventarioRapido.js)
+        comprobarInventarioRapido,
         // Recibir un golpe como desde un pop-up, p. ej. fichaDebug.recibirGolpe({ total: 5, efecto: { nombre: "X", estados:
         // [{ clave: "escudoInhabilitado", valor: 6, turnos: 3 }] } }, { tirada: 14 })
         recibirGolpe: (golpe, opciones = {}) => recibirGolpe({ total: 0, elemental: [], ...golpe }, { autor: "Prueba", titulo: "Prueba", ...opciones }),
@@ -11335,7 +11375,7 @@ document.addEventListener("DOMContentLoaded", () => {
             aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
             crearVentanaHija,
             candidatosGrupo: candidatosExportarGrupo,
-            pedirFichaJugador,
+            pedirFichasJugadores,
             abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
             abrirEditorArte: (...args) => abrirEditorArte(...args),
             abrirPerfilImportando,
@@ -11374,6 +11414,102 @@ document.addEventListener("DOMContentLoaded", () => {
             detalleObjeto: (objeto) => `${TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? ""} · ${detalleObjeto(objeto)}`,
             abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
             abrirCrearObjeto: (...args) => abrirCrearObjetoEn(...args),
+            aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml))
+        });
+    }
+    // Inventario rápido del máster: varios personajes, NPC, objetos comunes y catálogo a la vez (interfazInventarioRapido.js)
+    if (MODO_MASTER) {
+        // Personajes del máster por id: { id, json, nombre, npc } (el de la ficha, con lo que tiene en pantalla)
+        const enFicha = (id) => !lectura && !personaje.esMascota && id === personaje.idPersonaje;
+        const delMaster = () => todosMaster().map(({ id, resumen }) => ({ id, nombre: resumen?.nombre || "Sin nombre", npc: Boolean(resumen?.npc) }));
+        inicializarInventarioRapido({
+            personajes: () => [
+                ...delMaster().filter(p => !p.npc).map(p => ({ clave: `m:${p.id}`, nombre: p.nombre, tipo: "master" })),
+                ...candidatosExportarGrupo().sala.map(c => ({ clave: `j:${c.jugador}|${c.id}`, nombre: c.nombre, tipo: "jugador", conectado: c.conectado }))
+            ],
+            npcs: () => ({
+                sesion: delMaster().filter(p => p.npc && enSesionMaster(p.id)).map(p => ({ clave: `m:${p.id}`, nombre: p.nombre })),
+                plantillas: compendio.listar().map(p => ({ clave: `p:${p.id}`, nombre: p.nombre, piso: p.piso }))
+            }),
+            cargarPaneles: async (claves) => {
+                const datos = new Map();
+                const jugadores = [];
+                for (const clave of claves) {
+                    const id = clave.slice(2);
+                    if (clave.startsWith("m:")) {
+                        const json = enFicha(id) ? personaje.toJSONString() : datosPersonajeMaster(id)?.json;
+                        datos.set(clave, json ? { fuente: enFicha(id) ? "ficha" : "master", ref: id, json } : { error: "Ya no existe." });
+                    } else if (clave.startsWith("p:")) {
+                        const json = compendio.jsonDe(id);
+                        datos.set(clave, json ? { fuente: "plantilla", ref: id, json } : { error: "Ya no existe." });
+                    } else if (clave.startsWith("j:")) {
+                        const [jugador, idPj] = id.split(/\|(.+)/);
+                        const candidato = candidatosExportarGrupo().sala.find(c => c.jugador === jugador && c.id === idPj);
+                        if (candidato) jugadores.push({ clave, candidato });
+                    }
+                }
+                if (jugadores.length) {
+                    const fichas = await pedirFichasJugadores(jugadores.map(({ candidato }) => ({ jugador: candidato.jugador, id: candidato.id })));
+                    fichas.forEach((ficha, i) => {
+                        const { clave, candidato } = jugadores[i];
+                        const bloqueo = !candidato.conectado ? "Desconectado: solo se puede mirar."
+                            : ficha.sinRespuesta ? "No ha respondido: solo se puede mirar su última copia." : null;
+                        datos.set(clave, ficha.error ? { error: ficha.error, nombre: candidato.nombre }
+                            : { fuente: "jugador", ref: candidato.id, nombre: candidato.nombre, json: ficha.json, bloqueo });
+                    });
+                }
+                return datos;
+            },
+            comun: () => ({
+                objetos: compendioObjetos.listar("propio"),
+                artes: [
+                    ...catalogoBase.map(arte => ({ id: arte.id, origen: "base", categoria: categoriaEnCatalogo(arte), arte })),
+                    ...artesSala.map(entrada => ({
+                        id: entrada.id, origen: "sala", entrada,
+                        arte: { ...entrada.arte, id: entrada.id, idCatalogo: null },
+                        categoria: normalizarCategoria(entrada.categoria) ?? categoriaPorDefecto(cargarArte(entrada.arte))
+                    }))
+                ],
+                haySala: Boolean(getEstadoOnline().sala) && soyMasterDeSala()
+            }),
+            categoriasCatalogo,
+            guardarPanel: (panel, apartados) => {
+                if (panel.fuente === "ficha") {
+                    aplicarApartados(personaje, apartados);
+                    actualizarTodo();
+                } else if (panel.fuente === "master") {
+                    conPersonajeMaster(panel.ref, pj => aplicarApartados(pj, apartados));
+                } else if (panel.fuente === "plantilla") {
+                    const json = compendio.jsonDe(panel.ref);
+                    if (!json) return;
+                    const pj = pjDeJson(json);
+                    aplicarApartados(pj, apartados);
+                    compendio.guardarPlantilla(panel.ref, pj);
+                    subirCompendio();
+                }
+            },
+            enviarJugadores: enviarCambiosMaster,
+            guardarComun: async (comun) => {
+                for (const cambio of comun.cambiosObjetos) {
+                    if (cambio.accion === "anadir") compendioObjetos.anadirObjeto(cambio.objeto, cambio.piso, cambio.oculto);
+                    else if (cambio.accion === "sustituir") compendioObjetos.guardarObjeto(cambio.id, cambio.objeto, cambio.piso, cambio.oculto);
+                    else compendioObjetos.cambiarOculto(cambio.id, cambio.oculto);
+                }
+                if (comun.cambiosObjetos.length) subirObjetosComunes();
+                if (!comun.cambiosArtes.length) return;
+                // Un solo lote; si la misma arte cambia dos veces, cuenta la última
+                const porId = new Map(comun.cambiosArtes.map(c => [c.id, c]));
+                await guardarArtesSalaLote([...porId.values()].map(c => ({
+                    arte: c.arte, id: c.sustituir?.id ?? null, categoria: c.categoria, autorOriginal: c.sustituir ?? null
+                })));
+            },
+            iconoObjeto: (objeto) => (objeto.tipo === "clave" ? "llave" : iconoObjeto(objeto)),
+            detalleObjeto: (objeto) => (objeto.tipo === "clave" ? `Objeto clave${objeto.descripcion ? ` · ${objeto.descripcion}` : ""}`
+                : `${TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? ""} · ${detalleObjeto(objeto)}`),
+            detalleArte,
+            abrirCrearObjeto: (...args) => abrirCrearObjetoEn(...args),
+            abrirEditorArte: (...args) => abrirEditorArte(...args),
+            confirmar: confirmarSaoYVolver,
             aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml))
         });
     }
@@ -11436,6 +11572,7 @@ document.addEventListener("DOMContentLoaded", () => {
     inicializarOnline({
         modoMaster: MODO_MASTER,
         personaje: () => personaje,
+        aplicarCambiosMaster,
         cargarFicha,
         marcarGuardado,
         confirmar: confirmarSaoYVolver,

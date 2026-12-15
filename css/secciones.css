@@ -7232,3 +7232,247 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
 #listaCompendio button[data-copias].pulsando {
     animation: pulsacion-profesion 2s linear forwards;
 }
+
+/* Inventario rápido del máster (#modalInventarioRapido, interfazInventarioRapido.js): tarjetas de personajes, NPC y el
+   panel compartido (objetos comunes y catálogo) con sus huecos en casillas. pintarTarjetas pone data-paneles en el
+   diálogo y en #irTarjetas: la ventana crece con los paneles (5-6, pantalla entera) */
+.modal-dialog.ir-dialogo[data-paneles="2"] { max-width: min(960px, 96vw); }
+.modal-dialog.ir-dialogo[data-paneles="3"] { max-width: min(1240px, 96vw); }
+.modal-dialog.ir-dialogo[data-paneles="4"] { max-width: 96vw; }
+.modal-dialog.ir-dialogo[data-paneles="5"],
+.modal-dialog.ir-dialogo[data-paneles="6"] { max-width: 99vw; margin: 0.5rem auto; }
+
+.ir-ventana { display: flex; flex-direction: column; gap: 8px; }
+
+/* Pestañas y Dar del inventario rápido, centrados (pintarBarra) */
+.ir-barra {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.ir-pista {
+    min-height: 1.4em;
+    margin: 0;
+    font-size: 13px;
+    color: #666;
+}
+
+.ir-lista-npc {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.ir-lista-npc input[type="search"],
+.ir-filtros input[type="search"] {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 10px;
+    border: 1px solid #c9c9c9;
+    border-radius: 999px;
+}
+
+.ir-npc-lista { max-height: 40vh; overflow-y: auto; }
+
+/* Lo elegido: nombre, − / + y quitar */
+.ir-seleccion {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    padding: 2px 4px 2px 12px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.ir-seleccion[hidden] { display: none; }
+.ir-elegido-nombre { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #4D4D4D; }
+.ir-cantidad-elegida { min-width: 1.5em; text-align: center; font-weight: bold; color: #4D4D4D; }
+.ir-signo { display: block; font-size: 20px; line-height: 1; color: #4D4D4D; }
+
+.ir-tarjetas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+}
+
+.ir-tarjetas[data-paneles="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ir-tarjetas[data-paneles="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ir-tarjetas[data-paneles="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ir-tarjetas[data-paneles="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ir-tarjetas[data-paneles="6"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+/* Sticky: --tope lo pone ajustarTopes (0 si la tarjeta cabe, negativo si es más alta que lo que se ve) */
+.ir-tarjeta {
+    position: sticky;
+    top: var(--tope, 0px);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 10px 10px;
+    border-radius: 8px;
+    background: #FBFBFB;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.ir-tarjeta.comun { background: #fff; }
+.ir-tarjeta.bloqueada .ir-cuerpo { opacity: 0.6; }
+
+.ir-cabecera {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 6px;
+}
+
+.ir-titulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; color: #4D4D4D; }
+.ir-fuente { grid-column: 1; font-size: 12px; color: #888; }
+.ir-cabecera .btn-objeto { grid-column: 2; grid-row: 1 / span 2; }
+.ir-cambiado { color: #EBA601; }
+
+.ir-seccion > summary {
+    font-size: 13px;
+    font-weight: bold;
+    color: #5a5a5a;
+    cursor: pointer;
+}
+
+.ir-rejilla {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+    gap: 6px;
+    padding: 6px 0 4px;
+}
+
+/* Casilla: con objeto o arte (lleno), vacía o el hueco «+» */
+.ir-hueco {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 6px 2px 4px;
+    border: 1px dashed #c9c9c9;
+    border-radius: 8px;
+    background: #fff;
+    -webkit-touch-callout: none;
+    user-select: none;
+    touch-action: pan-y;
+}
+
+.ir-hueco.lleno { border-style: solid; border-color: #f4f4f4; cursor: grab; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.ir-hueco.vacio .ir-icono { opacity: 0.25; }
+.ir-hueco.oculto .ir-icono, .ir-hueco.oculto .ir-nombre { opacity: 0.45; }
+.ir-hueco.sobrante { border-color: #c0392b; }
+.ir-hueco.elegido { outline: 2px solid #3478bf; outline-offset: 1px; }
+.ir-hueco:focus-visible { outline: 2px solid #3478bf; }
+
+.ir-icono { display: block; width: 32px; height: 32px; }
+.ir-mas { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 24px; color: #888; }
+
+.ir-nombre {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+    font-size: 11px;
+    color: #5a5a5a;
+}
+
+.ir-cantidad {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #4D4D4D;
+    color: #FBFBFB;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+}
+
+.ir-piso { position: absolute; bottom: 18px; left: 3px; font-size: 10px; color: #888; }
+
+.ir-ojo {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+}
+
+/* Arrastrando: destinos que valen (verde) y los que no (atenuados); encima, más marcado */
+.ir-arrastrando, .ir-arrastrando * { cursor: grabbing; }
+.ir-arrastrando .ir-hueco.ir-valido { border: 2px dashed #27ae60; }
+.ir-arrastrando .ir-hueco.ir-invalido { opacity: 0.4; }
+.ir-arrastrando .ir-soltar.ir-valido { outline: 2px dashed #27ae60; outline-offset: 2px; border-radius: 8px; }
+.ir-arrastrando .ir-encima.ir-valido { background: #f4f4f4; border-style: solid; }
+.ir-arrastrando .ir-encima.ir-invalido { opacity: 0.7; outline: 2px solid #c0392b; }
+
+.ir-fantasma {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2000;
+    width: 44px;
+    height: 44px;
+    pointer-events: none;
+    translate: var(--x, 0) var(--y, 0);
+    opacity: 0.9;
+}
+
+.ir-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ir-piso-filtro { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #5a5a5a; }
+.ir-lista-comun .fichas-sao { margin-bottom: 4px; }
+.ir-soltar { min-height: 60px; }
+.ir-atajos { display: flex; flex-wrap: wrap; gap: 8px; }
+.ir-valores { display: flex; flex-direction: column; gap: 6px; }
+.ir-valores .ranura { flex-wrap: wrap; row-gap: 4px; }
+.ir-valores .ranura-etiqueta { flex: 1; min-width: 0; }
+/* Números del inventario rápido (Valores y piso de los objetos comunes): centrados y sin borde, como los − / + de los formularios */
+.ir-ventana .paso input[type="number"] {
+    width: 4.5em;
+    padding: 0;
+    border: none;
+    background: transparent;
+    text-align: center;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+
+.btn-modal-sao.deshacer { --color: #4D4D4D; }
+.btn-modal-sao:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+@media (max-width: 1024px) {
+    .ir-tarjetas[data-paneles] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ir-tarjetas[data-paneles="1"] { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+    .ir-tarjetas[data-paneles] { grid-template-columns: minmax(0, 1fr); }
+    .modal-dialog.ir-dialogo[data-paneles] { max-width: none; }
+    .ir-seleccion { margin-left: 0; }
+}
+
+@media (max-width: 400px) {
+    .ir-rejilla { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
+    .ir-elegido-nombre { max-width: 8em; }
+}

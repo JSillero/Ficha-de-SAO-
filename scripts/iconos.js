@@ -439,6 +439,15 @@ const GLIFOS = {
         <path class="p" d="M30 38H70L78 80C79 84 76 86 72 86H28C24 86 21 84 22 80Z"/>
         <path class="t" d="M40 38V30C40 20 60 20 60 30V38"/>
         <rect class="s" x="26" y="34" width="48" height="9" rx="3"/>`,
+    /* Inventario rápido del máster: la bolsa con un rayo */
+    inventarioRapido: `
+        <path class="p" d="M30 38H70L78 80C79 84 76 86 72 86H28C24 86 21 84 22 80Z"/>
+        <path class="t" d="M40 38V30C40 20 60 20 60 30V38"/>
+        <path class="f" d="M54 46L38 66H50L46 80L62 60H50Z"/>`,
+    /* Deshacer: flecha que vuelve hacia atrás */
+    deshacer: `
+        <path class="t" d="M34 42H60C72 42 80 50 80 60C80 70 72 78 60 78H40"/>
+        <path class="p" d="M18 42L40 24V60Z"/>`,
     /* Trueque: dos flechas, cada una hacia el lado contrario */
     /* Recompensas del máster (interfazRecompensas.js): caja de regalo con lazo */
     recompensa: `

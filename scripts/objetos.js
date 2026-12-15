@@ -1130,7 +1130,7 @@ export function guardarEquipado(pj, ranura, gastar = gastarEstricto(pj)) {
 }
 
 /* Equipo (Equipamiento) a partir de un objeto de equipo del inventario o del baúl */
-function equipoDeObjeto(objeto) {
+export function equipoDeObjeto(objeto) {
     const equipo = cargarEquipo(JSON.parse(JSON.stringify(objeto.equipo)));
     equipo.nombre = objeto.nombre;
     equipo.descripcion = objeto.descripcion;
@@ -1144,7 +1144,7 @@ export function nombreEquipo(equipo) {
 }
 
 /* Objeto de inventario con una copia de lo equipado en la ranura (no cambia la ranura) */
-function objetoDeRanura(pj, ranura) {
+export function objetoDeRanura(pj, ranura) {
     const equipo = equipoEnRanura(pj, ranura);
     const datos = JSON.parse(JSON.stringify(equipo));
     datos.enUso = false;
@@ -1152,7 +1152,7 @@ function objetoDeRanura(pj, ranura) {
     return cargarObjeto({ tipo: "equipo", nombre: nombreEquipo(equipo), descripcion: equipo.descripcion || "", cantidad: 1, equipo: datos });
 }
 
-function vaciarRanura(pj, ranura) {
+export function vaciarRanura(pj, ranura) {
     if (ranura.startsWith("accesorio-")) pj.accesorios[Number(ranura.slice("accesorio-".length))] = new Equipamiento("", "", TIPO_ACCESORIO);
     else pj[ranura] = new Equipamiento("", "", "");
 }
@@ -1169,7 +1169,7 @@ export const equiparIntercambia = (pj) => esZonaSegura(pj);
 const listaDeOrigen = (pj, origen) => origen === "baul" ? pj.baul : origen === "botin" ? pj.botin ?? [] : pj.inventario;
 
 /* Motivo por el que no se puede quitar lo de esa ranura al intercambiar, o null */
-function motivoNoQuitar(pj, ranura) {
+export function motivoNoQuitar(pj, ranura) {
     const equipo = equipoEnRanura(pj, ranura);
     const inhabilitado = motivoEscudoInhabilitado(pj, equipo);
     if (inhabilitado) return inhabilitado.replace("guardar", "quitar");
@@ -1178,7 +1178,7 @@ function motivoNoQuitar(pj, ranura) {
 }
 
 /* Ranuras que habría que quitar para poner este equipo en destino: { ranura, quitar } o { motivo } */
-function quitarParaEquipar(pj, equipo, destino) {
+export function quitarParaEquipar(pj, equipo, destino) {
     const tipo = equipo.tipo;
     let ranura = destino;
     const quitar = [];

@@ -5,7 +5,7 @@
  * Además, Exportar grupo… (#modalExportarGrupo): protagonistas y personajes del máster para el generador de contenido.
  *
  * ctx (desde interfaz.js): artesSala(), puedeArtes() → motivo|null (estar en tu sala), aviso, crearVentanaHija,
- *   candidatosGrupo() (candidatosExportarGrupo de interfazMaster.js), pedirFichaJugador(jugador, id),
+ *   candidatosGrupo() (candidatosExportarGrupo de interfazMaster.js), pedirFichasJugadores([{ jugador, id }]),
  *   abrirEditorObjeto(origen, indice, opciones), abrirEditorArte(arte, origen, opciones), abrirPerfilImportando(json,
  *   { alTerminar, alCerrar }), guardarArtes(lista) → ids|null, trasImportar: { npc, objetos, recetas, personajes(ids) },
  *   y para la vista previa iconoObjeto(objeto), detalleObjeto(objeto, pj|null), etiquetaTipoEquipo(tipo, equipo),
@@ -110,6 +110,14 @@ async function exportarGrupo() {
     const entradas = [];
     const avisos = [];
     try {
+        // Las fichas de los jugadores se piden todas a la vez (un solo evento)
+        const deSala = elegidas.map(fila => fila.dataset.candidato.split(/\|(.+)/))
+            .filter(([origen]) => origen !== "master").map(([, id]) => candidatos.sala.find(p => p.id === id)).filter(Boolean);
+        if (deSala.length) {
+            estado.hidden = false;
+            estado.textContent = `Pidiendo ${deSala.length === 1 ? `la ficha de ${deSala[0].nombre}` : `${deSala.length} fichas`}…`;
+        }
+        const fichas = new Map((deSala.length ? await ctx.pedirFichasJugadores(deSala) : []).map((ficha, i) => [deSala[i].id, ficha]));
         for (const fila of elegidas) {
             const [origen, id] = fila.dataset.candidato.split(/\|(.+)/);
             if (origen === "master") {
@@ -120,9 +128,7 @@ async function exportarGrupo() {
             }
             const c = candidatos.sala.find(p => p.id === id);
             if (!c) continue;
-            estado.hidden = false;
-            estado.textContent = `Pidiendo la ficha de ${c.nombre}…`;
-            const ficha = await ctx.pedirFichaJugador(c.jugador, c.id);
+            const ficha = fichas.get(c.id);
             if (ficha.error) { avisos.push(`${c.nombre}: ${ficha.error}`); continue; }
             if (ficha.aviso) avisos.push(`${c.nombre}: ${ficha.aviso}`);
             entradas.push({ rol: "protagonista", origen: "sala", nombre: c.nombre, json: ficha.json });

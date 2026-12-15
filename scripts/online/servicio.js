@@ -665,6 +665,22 @@ export async function leerFichaSala(id) {
     return { json: datos.json, actualizado: datos.actualizado?.toMillis?.() ?? null };
 }
 
+/**
+ * Modo máster: escucha la copia de la ficha de un personaje de la sala hasta que se pare (devuelve parar()).
+ * alCambiar({ json, actualizado } | null) se llama con la copia actual (1 lectura) y con cada copia nueva (1 lectura):
+ * se usa unos segundos, mientras el jugador escribe la copia que se le acaba de pedir.
+ */
+export function escucharFichaSala(id, alCambiar, alFallar = () => {}) {
+    const { db, f } = exigirMaster();
+    return f.onSnapshot(f.doc(db, "salas", estado.sala.codigo, "fichas", id), instantanea => {
+        // Solo copias del servidor (una de la caché podría ser vieja y pasar por la nueva)
+        if (instantanea.metadata.hasPendingWrites || instantanea.metadata.fromCache) return;
+        if (!instantanea.exists()) return alCambiar(null);
+        const datos = instantanea.data();
+        alCambiar({ json: datos.json, actualizado: datos.actualizado?.toMillis?.() ?? null });
+    }, alFallar);
+}
+
 /** Instancia (pestaña) en la que está conectado un personaje de la sala, o null */
 export const instanciaDePersonaje = (jugador, id) =>
     personajesSala.find(p => p.jugador === jugador && p.id === id)?.instancia ?? null;

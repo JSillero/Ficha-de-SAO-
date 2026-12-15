@@ -1442,6 +1442,39 @@
         </div>
     </div>
 
+    <!-- Inventario rápido del máster (interfazInventarioRapido.js; reglas en inventarioRapido.js): mover objetos, equipo y
+         artes entre personajes, NPC, objetos comunes y el catálogo de artes, y cambiar sus valores. También en modo lectura -->
+    <div class="modal fade modal-sao ventana-master" id="modalInventarioRapido" tabindex="-1" aria-labelledby="modalInventarioRapidoLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg ir-dialogo">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalInventarioRapidoLabel">Inventario rápido</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="form-sao ir-ventana" id="formInventarioRapido">
+                        <div class="fichas-sao ir-paneles" id="irPaneles" aria-label="Paneles"></div>
+                        <div class="ir-lista-npc" id="irListaNpc" hidden>
+                            <input type="search" id="irBuscarNpc" placeholder="Buscar NPC" aria-label="Buscar NPC">
+                            <div class="ir-npc-lista"></div>
+                        </div>
+                        <div class="ir-barra">
+                            <div class="fichas-sao" id="irPestanas" role="radiogroup" aria-label="Pestaña"></div>
+                            <button type="button" class="ficha-sao" id="irDar" role="switch" aria-checked="false" title="El equipo puesto que se sustituye se queda en el inventario (o el baúl) de quien lo recibe, y las artes se mueven en lugar de copiarse">Dar</button>
+                            <div class="ir-seleccion" id="irSeleccion" hidden></div>
+                        </div>
+                        <p class="ir-pista" id="irPista" role="status"></p>
+                        <div class="ir-tarjetas" id="irTarjetas"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cerrar" aria-label="Cerrar"></button>
+                    <button type="button" class="btn-modal-sao deshacer" id="btnDeshacerInventarioRapido" data-icono="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnGuardarInventarioRapido" title="Guardar" aria-label="Guardar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modo máster: dificultad de una tirada de habilidad (interfazDificultad.js, al pulsar su pop-up). Piso de la sala
          y escalera de dificultades, verde lo que la tirada iguala o supera. No envía nada -->
     <div class="modal fade modal-sao ventana-master" id="modalDificultad" tabindex="-1" aria-labelledby="modalDificultadLabel" aria-hidden="true">

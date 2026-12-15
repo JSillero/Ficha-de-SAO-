@@ -1242,66 +1242,104 @@ export function verFichaCompanero(instancia) {
     });
 }
 
-/* Ficha completa para el modo lectura del máster ______________________________
- * Si el personaje está conectado, se le pide (evento privado pedirFichaCompleta): su pestaña escribe la copia en
- * la sala (fichas/{id}) y avisa (fichaCompletaLista). Si no, o si no responde, se lee la última copia. */
+/* Fichas completas de jugadores (modo lectura, exportar el grupo e inventario rápido del máster) ______________
+ * Un solo evento privado pedirFichaCompleta para todos ({ para: PARA_TODOS, ids }): la pestaña de cada personaje
+ * pedido escribe su copia en la sala (fichas/{id}). El máster escucha cada documento solo hasta que llega la copia
+ * nueva (1 lectura al empezar y 1 al cambiar; se corta a los 8 s y se queda la última copia). Sin respuesta ni getDoc. */
 const ESPERA_FICHA_COMPLETA_MS = 8000;
-/* Petición en curso: { id, instancia, resolver(ok) }, o null */
-let fichaCompletaPedida = null;
 
 /**
- * Modo máster: la ficha de un personaje de un jugador. Devuelve { json, actualizado (ms), aviso, sinRespuesta } o
- * { error, sinRespuesta }. Si no se le puede pedir (no responde o falla el envío), pasa a contar como desconectado
- * (sinRespuesta) y no se le vuelve a pedir hasta que dé señales de vida: se lee directamente la última copia.
+ * Modo máster: las fichas de varios personajes de jugadores, [{ jugador, id }] → [{ json, actualizado (ms), aviso,
+ * sinRespuesta } | { error, sinRespuesta }] en el mismo orden. Quien no responde pasa a contar como desconectado
+ * (sinRespuesta) y no se le vuelve a pedir hasta que dé señales de vida: se usa la última copia.
  */
-export async function pedirFichaJugador(jugador, id) {
-    let aviso = null;
-    let sinRespuestaAhora = false;
-    const entrada = servicio.getPersonajesSala().find(p => p.jugador === jugador && p.id === id);
-    const instancia = entrada && !sigueSinResponder(entrada) ? entrada.instancia : null;
-    if (instancia) {
-        fichaCompletaPedida?.resolver(false);
-        const respondio = await new Promise(resolver => {
-            const temporizador = setTimeout(() => terminar(false), ESPERA_FICHA_COMPLETA_MS);
-            const terminar = (ok) => {
-                clearTimeout(temporizador);
-                if (fichaCompletaPedida?.resolver === terminar) fichaCompletaPedida = null;
-                resolver(ok);
-            };
-            fichaCompletaPedida = { id, instancia, resolver: terminar };
-            emitirPrivado("pedirFichaCompleta", { para: instancia, id }).catch(() => terminar(false));
-        });
-        if (!respondio) {
-            aviso = "No ha respondido: pasa a contar como desconectado y se muestra la última copia guardada.";
-            marcarSinRespuesta(jugador, id, instancia);
-            sinRespuestaAhora = true;
+export async function pedirFichasJugadores(lista) {
+    const pedidas = lista.map(({ jugador, id }) => {
+        const entrada = servicio.getPersonajesSala().find(p => p.jugador === jugador && p.id === id);
+        return { jugador, id, instancia: entrada && !sigueSinResponder(entrada) ? entrada.instancia : null, copias: [], parar: null, error: null };
+    });
+    await new Promise(resolver => {
+        let pendientes = pedidas.length;
+        let terminado = false;
+        const terminar = () => {
+            if (terminado) return;
+            terminado = true;
+            clearTimeout(temporizador);
+            pedidas.forEach(p => p.parar?.());
+            resolver();
+        };
+        const listo = (p) => {
+            p.parar?.();
+            p.parar = null;
+            if (--pendientes <= 0) terminar();
+        };
+        const temporizador = setTimeout(terminar, ESPERA_FICHA_COMPLETA_MS);
+        if (!pedidas.length) return terminar();
+        for (const p of pedidas) {
+            try {
+                p.parar = servicio.escucharFichaSala(p.id, (copia) => {
+                    // Una copia igual que la anterior no es la nueva
+                    if (p.copias.length && copia?.actualizado === p.copias.at(-1)?.actualizado) return;
+                    p.copias.push(copia);
+                    // Sin pestaña a la que pedir, basta la copia que hay; si no, se espera a la nueva
+                    if (!p.instancia || p.copias.length > 1) listo(p);
+                }, (error) => { p.error = error; listo(p); });
+            } catch (error) {
+                p.error = error;
+                listo(p);
+            }
         }
-    }
-    try {
-        const ficha = await servicio.leerFichaSala(id);
+        const ids = pedidas.filter(p => p.instancia).map(p => p.id);
+        if (ids.length) {
+            emitirPrivado("pedirFichaCompleta", { para: PARA_TODOS, ids }).catch(() => {
+                pedidas.filter(p => p.instancia && p.parar).forEach(listo);
+            });
+        }
+    });
+    return pedidas.map(p => {
+        const respondio = !p.instancia || p.copias.length > 1;
+        if (!respondio) marcarSinRespuesta(p.jugador, p.id, p.instancia);
+        const ficha = p.copias.at(-1);
+        if (p.error && !ficha) return { error: servicio.mensajeError(p.error), sinRespuesta: !respondio };
         if (!ficha) {
-            return { sinRespuesta: sinRespuestaAhora, error: instancia
+            return { sinRespuesta: !respondio, error: p.instancia
                 ? "No ha respondido (cuenta como desconectado) y no hay ninguna copia de su ficha."
                 : "No hay ninguna copia de su ficha: su jugador tiene que guardarla en la nube estando en la sala." };
         }
-        return { ...ficha, aviso, sinRespuesta: sinRespuestaAhora };
-    } catch (error) {
-        return { error: servicio.mensajeError(error), sinRespuesta: sinRespuestaAhora };
-    }
+        return { ...ficha, sinRespuesta: !respondio,
+            aviso: respondio ? null : "No ha respondido: pasa a contar como desconectado y se muestra la última copia guardada." };
+    });
+}
+
+/** Modo máster: la ficha de un personaje de un jugador (ver pedirFichasJugadores) */
+export async function pedirFichaJugador(jugador, id) {
+    return (await pedirFichasJugadores([{ jugador, id }]))[0];
+}
+
+/**
+ * Inventario rápido del máster: sustituye en las fichas de los jugadores los apartados tocados, con un solo evento
+ * privado para todos ({ para: PARA_TODOS, cambios: { [idPersonaje]: apartados } }). Sin respuesta.
+ */
+export function enviarCambiosMaster(cambios) {
+    return emitirPrivado("cambiosMaster", { para: PARA_TODOS, cambios }, { personaje: "Máster" });
 }
 
 function inicializarFichaCompleta() {
-    // Solo responde al máster de la sala y si el personaje pedido es el de esta pestaña
+    // Solo responde al máster de la sala y si el personaje pedido es el de esta pestaña (ids; id en las versiones antiguas)
     registrarManejador("pedirFichaCompleta", (evento) => {
         const sala = servicio.getEstado().sala;
-        if (!sala || evento.jugador !== sala.master || !servicio.esPersonajeLocal(evento.datos?.id)) return;
+        const ids = Array.isArray(evento.datos?.ids) ? evento.datos.ids : [evento.datos?.id];
+        if (!sala || evento.jugador !== sala.master || !ids.some(id => servicio.esPersonajeLocal(id))) return;
         servicio.guardarFichaSala(ctx.personaje().toJSONString())
-            .then(() => emitirPrivado("fichaCompletaLista", { para: evento.instancia, id: evento.datos.id }))
             .catch(error => console.warn("No se pudo enviar tu ficha al máster:", error));
     });
-    registrarManejador("fichaCompletaLista", (evento) => {
-        const pedida = fichaCompletaPedida;
-        if (pedida && pedida.instancia === evento.instancia && pedida.id === evento.datos?.id) pedida.resolver(true);
+    // Cambios del máster desde su inventario rápido (solo los del personaje de esta pestaña)
+    registrarManejador("cambiosMaster", (evento) => {
+        const sala = servicio.getEstado().sala;
+        const cambios = evento.datos?.cambios;
+        if (!sala || evento.jugador !== sala.master || !cambios || typeof cambios !== "object") return;
+        const id = Object.keys(cambios).find(clave => servicio.esPersonajeLocal(clave));
+        if (id) ctx.aplicarCambiosMaster?.(cambios[id]);
     });
 }
 

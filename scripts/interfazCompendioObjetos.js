@@ -502,3 +502,4 @@ export function inicializarCompendioObjetos(contexto) {
         else pintarSiAbierto();
     });
 }
+export { subirCambios as subirObjetosComunes };
