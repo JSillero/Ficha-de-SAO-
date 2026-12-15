@@ -69,7 +69,7 @@ import {
     abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
     guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, quitarArtesDeSalaSinAviso, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
     esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote,
-    pisoSala, cambiarPisoSala, alCambiarPisoSala, configSala
+    pisoSala, cambiarPisoSala, alCambiarPisoSala, configSala, desplazarNombreHud
 } from "./interfazOnline.js";
 import {
     ZONAS, MOTIVOS_ZONA, cambiarZona, esZonaSegura, baulAccesible, puedeRepartirHabilidades, puedeRecibirDanno,
@@ -83,6 +83,7 @@ import { inicializarMaster, restaurarMaster, guardarActivo as guardarActivoMaste
     retirarNpcMuerto, retirarPersonajeMuerto, trasImportarNpc, trasImportarPersonajes, abrirPerfilImportando, candidatosExportarGrupo,
     personajesDificultad, subirCompendio } from "./interfazMaster.js";
 import { inicializarDificultad, abrirConfigDificultad } from "./interfazDificultad.js";
+import { inicializarConfiguracion, abrirConfiguracion } from "./interfazConfiguracion.js";
 import { habilidadesTirada, CARACTERISTICA_HABILIDAD } from "./dificultad.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
@@ -1954,7 +1955,9 @@ const PERMITIDOS_LECTURA = [
     "#hudJefes .hud-grupo-pestana",
     // Ventanas del máster (magia, ambiente, creación, historial; y el formulario de objetos o de artes abierto desde
     // ellas sobre un personaje falso): resolver lo que piden los jugadores no cambia la ficha que mira
-    ".ventana-master", "#modalConfirmar"
+    ".ventana-master", "#modalConfirmar",
+    // Configuración del navegador (volúmenes y nombres de la cabecera): no toca la ficha
+    "#modalConfiguracion"
 ].join(", ");
 /* Opciones de los menús de la silueta que cambian algo (las demás solo abren ventanas para mirar) */
 const OPCIONES_BLOQUEADAS_LECTURA = new Set([
@@ -1997,7 +2000,7 @@ for (const tipo of ["pointerdown", "mousedown", "touchstart", "dblclick"]) {
 function aplicarBloqueoLectura() {
     document.querySelectorAll("input, select, textarea, [contenteditable='true']").forEach(campo => {
         // #nombre es de solo lectura y al pulsarlo abre la ficha resumida (desactivado no recibe el clic)
-        if (campo.closest("#nombre, #hudMaster, #panelDebug, #modalCompendioObjetos, #modalTrueque, .navegador-paginas, .ventana-master")) return;
+        if (campo.closest("#nombre, #hudMaster, #panelDebug, #modalCompendioObjetos, #modalTrueque, #modalConfiguracion, .navegador-paginas, .ventana-master")) return;
         if (campo.isContentEditable) {
             campo.dataset.bloqueoLectura = "editable";
             campo.contentEditable = "false";
@@ -2153,6 +2156,8 @@ window.addEventListener("beforeunload", (e) => {
 
 function actualizarInformacion() {
     inputNombre.value = personaje.nombre;
+    // Máster: el nombre del personaje en pantalla se desplaza si no cabe (como los jefes de la cabecera)
+    desplazarNombreHud(inputNombre, MODO_MASTER);
     selectProfesion.value = personaje.tipoProfesion;
     inputNivel.value = personaje.nivel;
     inputExperiencia.value = personaje.experiencia;
@@ -8733,6 +8738,8 @@ function inicializarOpciones() {
                 // % de cada habilidad para la tabla de dificultad de las tiradas (interfazDificultad.js)
                 { clave: "configDificultad", etiqueta: "Dificultad de tiradas…", icono: "dado" }
             ] }] : []),
+            // Volúmenes por tipo y nombres largos de la cabecera (interfazConfiguracion.js)
+            { clave: "configuracion", etiqueta: "Configuración…", icono: "ajustes" },
             { clave: "historial", etiqueta: "Historial de avisos", icono: "historial" },
             estaSilenciado()
                 ? { clave: "sonido", etiqueta: "Activar audio", icono: "silencio" }
@@ -8800,6 +8807,11 @@ function inicializarOpciones() {
                     reproducir("click");
                     menu.cerrar({ sonido: false });
                     abrirConfigDificultad();
+                    break;
+                case "configuracion":
+                    reproducir("click");
+                    menu.cerrar({ sonido: false });
+                    abrirConfiguracion();
                     break;
                 case "importarMaster":
                     // El selector de fichero tiene que abrirse dentro del clic
@@ -11677,6 +11689,8 @@ document.addEventListener("DOMContentLoaded", () => {
             aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml))
         });
     }
+    // Ventana Configuración del menú de opciones: volúmenes y nombres de la cabecera (interfazConfiguracion.js)
+    inicializarConfiguracion();
     // Dificultad de las tiradas de habilidad: pulsar el pop-up abre la tabla del piso (interfazDificultad.js)
     if (MODO_MASTER) {
         inicializarDificultad({

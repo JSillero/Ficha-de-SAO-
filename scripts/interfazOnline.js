@@ -9,6 +9,7 @@ import { escaparHtml } from "./html.js";
 import { iconoSao } from "./iconos.js";
 import { ESTADOS_INFO, estiloColor } from "./estados.js";
 import { reproducir } from "./sonidos.js";
+import { getPreferencias, alCambiarPreferencias, prefijoComun, nombresVisibles } from "./preferencias.js";
 import { getInstancia, instanciaLista, instanciaDePersonaje, recordarInstanciaPersonaje } from "./instancia.js";
 import { cargarResumenFicha } from "./resumenFicha.js";
 import { textoRangoPiso } from "./pisos.js";
@@ -1388,7 +1389,8 @@ function inicializarFichaResumen() {
 /** HTML de una fila vacía de la cabecera (grupo o personajes del máster); se rellena con rellenarFilaHud */
 export const htmlFilaHud = () => `
             <button type="button" class="hud-grupo-fila">
-                <span class="hud-grupo-nombre"></span>
+                <span class="hud-grupo-nombre"><span class="nombre-hud-iniciales" hidden></span><span class="nombre-hud-texto"></span></span>
+                <span class="hud-grupo-letra" hidden></span>
                 <span class="hud-grupo-barras">
                     <span class="hud-grupo-vida"><span class="sao-track-fill"></span><span class="sao-track-glass"></span></span>
                     <span class="hud-grupo-pa"><span class="sao-arte-fill"></span></span>
@@ -1439,7 +1441,11 @@ export function ponerFranja(elemento, datos) {
 /** Rellena una fila de la cabecera: { nombre, vida, pa (fracciones), nivel, estados, notoriedad, npc, neutral, pesadilla } */
 export function rellenarFilaHud(fila, m) {
     ponerFranja(fila, m);
-    fila.querySelector(".hud-grupo-nombre").textContent = m.nombre || "Sin nombre";
+    // El texto lo pone ajustarNombresHud (desde comprobarPlegadoHud) según la preferencia de nombres largos
+    fila.dataset.nombre = m.nombre || "Sin nombre";
+    fila.dataset.clave = String(m.id ?? m.instancia ?? "");
+    fila.dataset.npc = m.npc ? "1" : ""; // el número final de un NPC repetido se cambia por su letra
+    if (!fila.title) fila.title = fila.dataset.nombre;
     const vida = fila.querySelector(".sao-track-fill");
     vida.style.width = `${Math.round(m.vida * 100)}%`;
     // Mismos umbrales de color que tu barra (actualizarInformacion en interfaz.js)
@@ -1490,7 +1496,7 @@ export function rellenarBarrasFases(contenedor, barras) {
 const htmlBloqueJefe = () => `
             <div class="bloque-jefe">
                 <div class="jefe-cabecera">
-                    <span class="jefe-nombre"></span>
+                    <span class="jefe-nombre"><span class="nombre-hud-iniciales" hidden></span><span class="nombre-hud-texto"></span></span>
                     <span class="jefe-nivel"></span>
                     <span class="hud-grupo-estados jefe-estados"></span>
                 </div>
@@ -1513,7 +1519,7 @@ function actualizarHudJefes(lista = servicio.getJefesSala()) {
         const bloque = cont.children[i];
         bloque.classList.toggle("en-turno", jefe.turno > 0 && jefe.turno >= ultimoTurnoGrupo);
         ponerFranja(bloque, { npc: true, neutral: jefe.neutral, nivel: jefe.nivel });
-        bloque.querySelector(".jefe-nombre").textContent = jefe.nombre;
+        bloque.dataset.nombre = jefe.nombre;
         bloque.querySelector(".jefe-nivel").textContent = `LV ${jefe.nivel}`;
         bloque.title = jefe.nombre;
         pintarEstadosHud(bloque.querySelector(".jefe-estados"), jefe.estados);
@@ -1534,6 +1540,9 @@ function comprobarPlegadoJefes() {
     hud.classList.toggle("plegado", plegado);
     if (!plegado) hud.classList.remove("abierto");
     hud.querySelector(".hud-grupo-pestana").setAttribute("aria-expanded", String(hud.classList.contains("abierto")));
+    // Los jefes siempre desplazan el nombre largo (sin letras: no se repiten)
+    hud.querySelectorAll(".bloque-jefe").forEach(bloque =>
+        ajustarNombre(bloque.querySelector(".jefe-nombre"), bloque.dataset.nombre ?? "", "desplazar", []));
 }
 
 /* WARNING: un jefe que no se veía y ahora sí (el máster lo muestra o lo añade sin ocultar). No al entrar en la sala
@@ -1752,8 +1761,141 @@ export function comprobarPlegadoHud(hud) {
     hud.classList.toggle("plegado", plegado);
     if (!plegado) hud.classList.remove("abierto");
     hud.querySelector(".hud-grupo-pestana").setAttribute("aria-expanded", String(hud.classList.contains("abierto")));
+    ajustarNombresHud(hud);
     comprobarPlegadoJefes(); // los jefes caben o no según lo que ocupe esta lista
 }
+
+/* Nombres de la cabecera _________________________________________________________
+ * Un nombre que no cabe en su fila se ve según la preferencia nombresLargos (ventana Configuración, preferencias.js):
+ * "desplazar" (se mueve de lado a lado, clase .desplazar), "iniciales" (las palabras del principio que comparte con
+ * otra fila de la lista, en iniciales atenuadas) o "medio" («Cucar…de brasa», medido con un canvas). Con
+ * letrasRepetidos, un NPC numerado al meter otro igual en la sesión («Rata 2», numerarNpc) se ve sin el número y con
+ * la chapa de su letra (2 → B), y los repetidos sin número reciben letras por id (nombresVisibles).
+ * Cada nombre se repinta solo si cambia su firma (nombre, modo, iniciales y ancho). */
+const sinMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)");
+const lienzoMedida = document.createElement("canvas").getContext("2d");
+const medidasNombre = new Map();
+const MAX_MEDIDAS = 500;
+
+function medirTexto(texto, fuente) {
+    const clave = `${fuente}|${texto}`;
+    let ancho = medidasNombre.get(clave);
+    if (ancho === undefined) {
+        lienzoMedida.font = fuente;
+        ancho = lienzoMedida.measureText(texto).width;
+        if (medidasNombre.size >= MAX_MEDIDAS) medidasNombre.clear();
+        medidasNombre.set(clave, ancho);
+    }
+    return ancho;
+}
+
+/* «Principio…final»: el final se lleva hasta el 60 % del ancho y el principio lo que quede */
+function cortarPorMedio(texto, ancho, fuente) {
+    if (medirTexto(texto, fuente) <= ancho) return texto;
+    let desde = texto.length;
+    while (desde > 1 && medirTexto("…" + texto.slice(desde - 1), fuente) <= ancho * 0.6) desde--;
+    const cola = texto.slice(desde).trimStart();
+    let n = 0;
+    while (n + 1 < desde && medirTexto(texto.slice(0, n + 1).trimEnd() + "…" + cola, fuente) <= ancho) n++;
+    return (n ? texto.slice(0, n).trimEnd() : "") + "…" + cola;
+}
+
+const fuenteDe = (elemento) => {
+    const cs = getComputedStyle(elemento);
+    return `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+};
+
+/* Pinta un nombre en su caja (.hud-grupo-nombre o .jefe-nombre, con .nombre-hud-iniciales y .nombre-hud-texto) */
+function ajustarNombre(caja, nombre, modo, prefijo, forzar = false) {
+    if (!caja) return;
+    const iniciales = caja.querySelector(".nombre-hud-iniciales");
+    const texto = caja.querySelector(".nombre-hud-texto");
+    if (modo === "desplazar" && sinMovimiento.matches) modo = caja.classList.contains("jefe-nombre") ? "final" : "medio";
+    const ancho = caja.clientWidth;
+    const firma = `${nombre}|${modo}|${prefijo.join(" ")}|${ancho}`;
+    if (!forzar && caja.dataset.firmaNombre === firma) return;
+    caja.dataset.firmaNombre = firma;
+    texto.classList.remove("desplazar");
+    texto.style.setProperty("--desplazar", "");
+    texto.style.setProperty("--duracion-desplazar", "");
+    iniciales.textContent = "";
+    iniciales.hidden = true;
+    texto.textContent = nombre;
+    // Oculta (plegada y cerrada): se repinta al verse, con su ancho
+    if (ancho <= 0 || modo === "final") return;
+    const fuente = fuenteDe(texto);
+    if (medirTexto(nombre, fuente) <= ancho) return;
+    if (modo === "medio") {
+        texto.textContent = cortarPorMedio(nombre, ancho - 1, fuente);
+    } else if (modo === "iniciales") {
+        const palabras = nombre.split(/\s+/);
+        if (prefijo.length && palabras.length > prefijo.length && prefijo.every((p, i) => palabras[i] === p)) {
+            iniciales.textContent = prefijo.map(p => (p.match(/[\p{L}\p{N}]/u)?.[0] ?? p[0]).toUpperCase() + ".").join("");
+            iniciales.hidden = false;
+            texto.textContent = palabras.slice(prefijo.length).join(" ");
+        }
+    } else if (modo === "desplazar") {
+        const sobra = Math.ceil(medirTexto(nombre, fuente) - ancho); // el span es inline: su scrollWidth es 0
+        if (sobra > 1) {
+            texto.classList.add("desplazar");
+            texto.style.setProperty("--desplazar", `-${sobra}px`);
+            texto.style.setProperty("--duracion-desplazar", `${(3 + sobra / 25).toFixed(1)}s`);
+        }
+    }
+}
+
+/** Nombres y letras de una lista de la cabecera (#hudGrupo, #hudMaster, #hudNpcs); forzar = repintar aunque no cambie */
+export function ajustarNombresHud(hud, forzar = false) {
+    if (!hud || hud.hidden) return;
+    const { nombresLargos, letrasRepetidos: conLetras } = getPreferencias();
+    const filas = [...hud.querySelectorAll(".hud-grupo-fila")];
+    const datos = filas.map(f => ({ clave: f.dataset.clave ?? "", nombre: f.dataset.nombre ?? "", npc: f.dataset.npc === "1" }));
+    // NPC numerados («Rata 2»): sin el número y con su letra; repetidos sin número: letras por clave
+    const visibles = nombresVisibles(datos, conLetras);
+    const nombres = datos.map(d => visibles.get(d.clave)?.nombre ?? d.nombre);
+    const prefijo = nombresLargos === "iniciales" ? prefijoComun(nombres) : [];
+    filas.forEach((fila, i) => {
+        const letra = visibles.get(datos[i].clave)?.letra ?? "";
+        const chapa = fila.querySelector(".hud-grupo-letra");
+        if (chapa && chapa.textContent !== letra) {
+            chapa.textContent = letra;
+            chapa.hidden = !letra;
+        }
+        // Tampoco en el texto de ayuda: «Rata 2» → «Rata (B)»
+        if (letra && nombres[i] !== datos[i].nombre && fila.title.includes(datos[i].nombre)) {
+            fila.title = fila.title.replace(datos[i].nombre, `${nombres[i]} (${letra})`);
+        }
+        ajustarNombre(fila.querySelector(".hud-grupo-nombre"), nombres[i], nombresLargos, prefijo, forzar);
+    });
+}
+
+/** Nombre de tu HUD (#nombre, un input): con activo (modo máster) se desplaza de lado a lado si no cabe, animando
+ *  text-indent (.desplazar en hud.css). Solo cambia si cambian el nombre, el ancho o activo */
+export function desplazarNombreHud(input, activo, forzar = false) {
+    if (!input) return;
+    const ancho = input.clientWidth;
+    const firma = `${Boolean(activo)}|${input.value}|${ancho}`;
+    if (!forzar && input.dataset.firmaNombre === firma) return;
+    input.dataset.firmaNombre = firma;
+    const sobra = activo && ancho > 0 ? Math.ceil(medirTexto(input.value, fuenteDe(input)) - ancho) : 0;
+    input.classList.toggle("desplazar", sobra > 1);
+    input.style.setProperty("--desplazar", sobra > 1 ? `-${sobra}px` : "");
+    input.style.setProperty("--duracion-desplazar", sobra > 1 ? `${(3 + sobra / 25).toFixed(1)}s` : "");
+}
+
+/* Todas las listas de la cabecera, p. ej. al cambiar la preferencia o al cargar la fuente */
+function ajustarTodosLosNombres() {
+    ["hudGrupo", "hudMaster", "hudNpcs"].forEach(id => ajustarNombresHud(el(id), true));
+    if (ctx?.modoMaster) desplazarNombreHud(el("nombre"), true, true);
+    el("hudJefes")?.querySelectorAll(".bloque-jefe").forEach(bloque =>
+        ajustarNombre(bloque.querySelector(".jefe-nombre"), bloque.dataset.nombre ?? "", "desplazar", [], true));
+}
+alCambiarPreferencias(ajustarTodosLosNombres);
+sinMovimiento.addEventListener?.("change", ajustarTodosLosNombres);
+document.fonts?.ready.then(() => {
+    medidasNombre.clear();
+    ajustarTodosLosNombres();
+});
 const comprobarPlegadoGrupo = () => comprobarPlegadoHud(el("hudGrupo"));
 
 function inicializarGrupo() {

@@ -2900,6 +2900,33 @@
         </div>
     </div>
 
+    <!-- Configuración de este navegador (interfazConfiguracion.js; menú de opciones): volumen de cada tipo de sonido
+         (sonidos.js) y nombres largos de la cabecera (preferencias.js). Se aplica al momento; Aceptar solo cierra -->
+    <div class="modal fade modal-sao" id="modalConfiguracion" tabindex="-1" aria-labelledby="modalConfiguracionLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalConfiguracionLabel">Configuración</h5>
+                </div>
+                <div class="modal-body form-objeto form-sao cuerpo-configuracion">
+                    <h6 class="titulo-ranuras">Volumen</h6>
+                    <div class="deslizadores-dificultad" id="deslizadoresVolumen"></div>
+                    <h6 class="titulo-ranuras">Nombres largos en la cabecera</h6>
+                    <select id="modoNombresHud" aria-label="Nombres largos en la cabecera"></select>
+                    <p class="explicacion-configuracion" id="explicacionNombresHud"></p>
+                    <div class="ranura" title="Los enemigos con el mismo nombre llevan una letra fija">
+                        <span class="ranura-icono" data-icono="personaje"></span>
+                        <label class="ranura-etiqueta" for="letrasRepetidosHud">Letras A, B para nombres repetidos</label>
+                        <input type="checkbox" id="letrasRepetidosHud">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao aceptar" data-bs-dismiss="modal" title="Aceptar" aria-label="Aceptar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Historial de pop-ups de esta sesión (solo en memoria, popups.js; se abre desde el menú de opciones) -->
     <div class="modal fade modal-sao" id="modalHistorialPopups" tabindex="-1" aria-labelledby="modalHistorialPopupsLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">

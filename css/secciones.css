@@ -7513,3 +7513,20 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
 
 /* Fichas «Campaña / Todas» de #modalPersonajesMaster (pintarPersonajesMaster en interfazMaster.js) */
 .fichas-campana-personajes .fichas-sao { margin-bottom: 10px; }
+
+/* Ventana Configuración (#modalConfiguracion, interfazConfiguracion.js): volúmenes con los deslizadores de la
+   dificultad, fichas del modo de los nombres largos y su explicación, y el interruptor de las letras */
+.cuerpo-configuracion {
+    display: grid;
+    gap: 10px;
+}
+
+.cuerpo-configuracion .titulo-ranuras {
+    margin: 4px 0 0;
+}
+
+.explicacion-configuracion {
+    margin: 0;
+    font-size: 13px;
+    color: #5a5a5a;
+}
