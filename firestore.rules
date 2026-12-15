@@ -57,11 +57,14 @@ service cloud.firestore {
     match /compendiosObjetos/{uid} {
       allow read: if conSesion();
       allow delete: if conSesion() && request.auth.uid == uid;
+      // meta: texto JSON con las campañas y las artes fijas ocultas por campaña (campanas.js)
       allow create, update: if conSesion() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['paginas', 'actualizado'])
+        && request.resource.data.keys().hasOnly(['paginas', 'actualizado', 'meta'])
         && request.resource.data.paginas is int
         && request.resource.data.paginas <= 100
-        && request.resource.data.actualizado is number;
+        && request.resource.data.actualizado is number
+        && request.resource.data.get('meta', '') is string
+        && request.resource.data.get('meta', '').size() < 100000;
       match /paginas/{pagina} {
         allow read: if conSesion();
         allow delete: if conSesion() && request.auth.uid == uid;
@@ -133,12 +136,24 @@ service cloud.firestore {
 
     // Máster: ocultar personajes, echar jugadores (marca y quita sus personajes), echar personajes del registro y
     // poner los suyos (personajes y registro, sin límite de entradas). No puede echarse a sí mismo.
+    function campanaValida(c) {
+      return c == null || (c is map && c.keys().hasOnly(['id', 'nombre'])
+        && c.id is string && c.id.size() > 0 && c.id.size() <= 60
+        && c.nombre is string && c.nombre.size() <= 60);
+    }
+
     function cambioDeMaster() {
       let despues = request.resource.data;
       return resource.data.master == request.auth.uid
-        && despues.diff(resource.data).affectedKeys().hasOnly(['ocultos', 'expulsados', 'personajes', 'registro', 'miembros', 'piso'])
+        && despues.diff(resource.data).affectedKeys().hasOnly(['ocultos', 'expulsados', 'personajes', 'registro', 'miembros', 'piso',
+          'campana', 'pisoArtes', 'ocultarArtesPiso', 'prueba'])
         // Piso de la sala (ventana de dificultad de las tiradas): entero de 1 a 100
         && (despues.get('piso', 1) is int && despues.get('piso', 1) >= 1 && despues.get('piso', 1) <= 100)
+        // Campaña ({ id, nombre } o null), piso más alto de las artes, ocultar artes por piso y sala de prueba
+        && campanaValida(despues.get('campana', null))
+        && (despues.get('pisoArtes', 1) is int && despues.get('pisoArtes', 1) >= 1 && despues.get('pisoArtes', 1) <= 100)
+        && despues.get('ocultarArtesPiso', false) is bool
+        && despues.get('prueba', false) is bool
         && despues.miembros.hasAll(resource.data.miembros)
         && despues.get('ocultos', []) is list
         && despues.get('ocultos', []).size() <= 200

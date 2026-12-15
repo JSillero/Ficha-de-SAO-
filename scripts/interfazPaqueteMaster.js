@@ -4,10 +4,13 @@
  *
  * Además, Exportar grupo… (#modalExportarGrupo): protagonistas y personajes del máster para el generador de contenido.
  *
- * ctx (desde interfaz.js): artesSala(), puedeArtes() → motivo|null (estar en tu sala), aviso, crearVentanaHija,
+ * Las filas de NPC, objetos y artes llevan su destino: la campaña de la sala o General (ficha en cada fila y «Todo:»
+ * por apartado; sin sala, todo a General y no se ve). Las artes van a la biblioteca del máster (compendioObjetos.js).
+ *
+ * ctx (desde interfaz.js): artesSala(), aviso, crearVentanaHija,
  *   candidatosGrupo() (candidatosExportarGrupo de interfazMaster.js), pedirFichasJugadores([{ jugador, id }]),
  *   abrirEditorObjeto(origen, indice, opciones), abrirEditorArte(arte, origen, opciones), abrirPerfilImportando(json,
- *   { alTerminar, alCerrar }), guardarArtes(lista) → ids|null, trasImportar: { npc, objetos, recetas, personajes(ids) },
+ *   { alTerminar, alCerrar }), trasImportar: { npc, objetos, artes, recetas, personajes(ids) },
  *   y para la vista previa iconoObjeto(objeto), detalleObjeto(objeto, pj|null), etiquetaTipoEquipo(tipo, equipo),
  *   etiquetaTipoObjeto(objeto), detalleArte(arte), entradasApoyo(apoyo) → [{ texto, penalizacion }] */
 import { escaparHtml } from "./html.js";
@@ -16,7 +19,9 @@ import { reproducir } from "./sonidos.js";
 import { cargarObjeto } from "./objetos.js";
 import { cargarArte, textoRequisito } from "./artes.js";
 import { cargarReceta } from "./historialCreaciones.js";
-import { APARTADOS, contarApartados, crearPaquete, leerFichero, filasImportacion, crearFila, aplicarImportacion } from "./paqueteMaster.js";
+import { APARTADOS, CON_CAMPANA, contarApartados, crearPaquete, leerFichero, filasImportacion, crearFila, aplicarImportacion } from "./paqueteMaster.js";
+import { getCampanaActual, nombreCampana } from "./campanas.js";
+import { metaPropio } from "./compendioObjetos.js";
 import { crearFicheroGrupo, nombreFicheroGrupo } from "./exportarGrupo.js";
 
 let ctx = null;
@@ -28,9 +33,8 @@ const modal = (id) => bootstrap.Modal.getOrCreateInstance(el(id));
 
 export function abrirExportarMaster() {
     const cuantos = contarApartados({ artesSala: ctx.artesSala() });
-    const motivoArtes = ctx.puedeArtes();
     el("apartadosExportarMaster").innerHTML = Object.entries(APARTADOS).map(([clave, { etiqueta, icono }]) => {
-        const motivo = clave === "artes" && motivoArtes ? motivoArtes : cuantos[clave] ? "" : "No hay nada que exportar";
+        const motivo = cuantos[clave] ? "" : "No hay nada que exportar";
         return `<div class="ranura"${motivo ? ` title="${escaparHtml(motivo)}"` : ""}>
                 <span class="ranura-icono">${iconoSao(icono)}</span>
                 <label class="ranura-etiqueta" for="exportar-${clave}">${escaparHtml(etiqueta)} (${cuantos[clave]})</label>
@@ -184,14 +188,14 @@ export async function importarConVistaPrevia(fichero, soloApartado = null) {
             : "El fichero no tiene nada que importar: elige uno exportado desde Máster → Exportar o desde un compendio."]);
         return;
     }
-    filas = filasImportacion(apartados, { artesSala: ctx.artesSala() });
+    filas = filasImportacion(apartados);
     pintarVistaPrevia();
     // Si se importa desde otra ventana (un compendio, el historial), al cerrar se vuelve a ella (crearVentanaHija)
     if (!el("modalImportarMaster").classList.contains("show")) hija.abrirDesde(document.querySelector(".modal.show"));
 }
 
-/* Las artes van al catálogo de la sala: sin estar en tu sala, se descartan */
-const artesBloqueadas = () => Boolean(ctx.puedeArtes());
+/* Nombre de la campaña de la sala (destino «campana»), o null sin sala */
+const nombreCampanaSala = () => (getCampanaActual() ? nombreCampana(getCampanaActual(), metaPropio()) ?? "Esta campaña" : null);
 
 function resumenApartado(lista) {
     const cuenta = (d) => lista.filter(f => f.decision === d).length;
@@ -252,9 +256,8 @@ function infoFila(fila) {
 }
 
 function htmlFila(fila, i) {
-    const bloqueada = fila.apartado === "artes" && artesBloqueadas();
     const fichas = fila.decisiones.map(d => `<label class="casilla-tipo" title="${TITULOS_DECISION[d]}">
-            <input type="radio" name="decision-${i}" value="${d}" ${fila.decision === d ? "checked" : ""} ${bloqueada ? "disabled" : ""}> ${DECISIONES[d]}</label>`).join("");
+            <input type="radio" name="decision-${i}" value="${d}" ${fila.decision === d ? "checked" : ""}> ${DECISIONES[d]}</label>`).join("");
     // Recetas: cada objeto que da se edita aparte
     const objetosReceta = fila.apartado === "recetas"
         ? `<div class="botones-ranura objetos-receta-importar">${fila.datos.objetos.map((objeto, j) => {
@@ -269,8 +272,14 @@ function htmlFila(fila, i) {
         ? `<label class="interruptor-oculto" title="Solo lo verá el máster en los objetos comunes">
             <input type="checkbox" data-oculto ${fila.datos.oculto ? "checked" : ""}> Oculto a jugadores</label>`
         : "";
+    // Destino: la campaña de la sala o General (pulsar alterna)
+    const campana = nombreCampanaSala();
+    const destino = campana && fila.destino
+        ? `<button type="button" class="ficha-sao ficha-destino" data-accion="destino" aria-pressed="${fila.destino === "campana"}"
+            title="Pulsa para cambiar entre ${escaparHtml(campana)} y General">${escaparHtml(fila.destino === "campana" ? campana : "General")}</button>`
+        : "";
     const editar = fila.apartado === "recetas" ? ""
-        : `<button type="button" class="btn-objeto" data-accion="editar" title="Ver o editar antes de importar" aria-label="Ver o editar antes de importar" ${bloqueada ? "disabled" : ""}>${iconoSao("editar")}</button>`;
+        : `<button type="button" class="btn-objeto" data-accion="editar" title="Ver o editar antes de importar" aria-label="Ver o editar antes de importar">${iconoSao("editar")}</button>`;
     return `<div class="fila-objeto fila-importar${fila.decision === "descartar" ? " descartada" : ""}" data-fila="${i}">
         <span class="objeto-icono">${iconoSao(info.icono)}</span>
         <div class="objeto-info">
@@ -288,6 +297,7 @@ function htmlFila(fila, i) {
         <div class="objeto-acciones">
             <span class="fichas-modo-estado" role="radiogroup" aria-label="Qué hacer">${fichas}</span>
             ${oculto}
+            ${destino}
             ${editar}
         </div>
     </div>`;
@@ -297,21 +307,21 @@ function pintarVistaPrevia() {
     // Las ranuras abiertas se conservan al repintar
     const abiertas = new Set([...el("apartadosImportarMaster").querySelectorAll("details[open]")].map(d => d.dataset.apartado));
     const primeraVez = !el("apartadosImportarMaster").children.length;
-    if (artesBloqueadas()) filas.forEach(f => { if (f.apartado === "artes") f.decision = "descartar"; });
     el("apartadosImportarMaster").innerHTML = Object.entries(APARTADOS).map(([clave, { etiqueta, icono }]) => {
         const indices = filas.map((f, i) => (f.apartado === clave ? i : -1)).filter(i => i >= 0);
         if (!indices.length) return "";
         const lista = indices.map(i => filas[i]);
-        const bloqueado = clave === "artes" && artesBloqueadas();
+        const campana = nombreCampanaSala();
         const todos = Object.entries(DECISIONES)
             .filter(([d]) => lista.some(f => f.decisiones.includes(d)))
-            .map(([d, texto]) => `<button type="button" class="btn-pastilla-sao" data-todos="${d}" ${bloqueado ? "disabled" : ""}>Todo: ${texto.toLowerCase()}</button>`).join("")
+            .map(([d, texto]) => `<button type="button" class="btn-pastilla-sao" data-todos="${d}">Todo: ${texto.toLowerCase()}</button>`).join("")
             + (clave === "objetos" ? `<button type="button" class="btn-pastilla-sao" data-todos-oculto="1">Todo: oculto</button>
-                <button type="button" class="btn-pastilla-sao" data-todos-oculto="0">Todo: visible</button>` : "");
+                <button type="button" class="btn-pastilla-sao" data-todos-oculto="0">Todo: visible</button>` : "")
+            + (campana && CON_CAMPANA.includes(clave) ? `<button type="button" class="btn-pastilla-sao" data-todos-destino="campana">Todo: ${escaparHtml(campana)}</button>
+                <button type="button" class="btn-pastilla-sao" data-todos-destino="general">Todo: General</button>` : "");
         return `<details class="ranura-desplegable" data-apartado="${clave}"${abiertas.has(clave) || primeraVez ? " open" : ""}>
             <summary><span class="ranura-icono">${iconoSao(icono)}</span><span class="ranura-etiqueta">${escaparHtml(etiqueta)} (${lista.length})</span><span class="ranura-resumen">${escaparHtml(resumenApartado(lista))}</span></summary>
             <div class="ranura-cuerpo">
-                ${bloqueado ? `<p class="aviso-zona">${escaparHtml(ctx.puedeArtes())} Se descartarán.</p>` : ""}
                 <div class="lista-objetos">${indices.map(i => htmlFila(filas[i], i)).join("")}</div>
                 <div class="botones-ranura">${todos}</div>
             </div>
@@ -323,7 +333,7 @@ function pintarVistaPrevia() {
 
 /* Rehace una fila tras editar sus datos (nombre, si ya existe), conservando la decisión */
 function rehacerFila(i, datos) {
-    filas[i] = crearFila(filas[i].apartado, datos, { artesSala: ctx.artesSala(), decision: filas[i].decision });
+    filas[i] = crearFila(filas[i].apartado, datos, { decision: filas[i].decision, destino: filas[i].destino });
     pintarVistaPrevia();
 }
 
@@ -376,13 +386,14 @@ async function importar() {
     const boton = el("btnImportarMaster");
     boton.disabled = true;
     try {
-        const { hechos, personajes, fallos } = await aplicarImportacion(filas, { guardarArtes: ctx.guardarArtes });
+        const { hechos, personajes, fallos } = await aplicarImportacion(filas);
         const lineas = Object.entries(hechos)
             .filter(([, h]) => h.nuevos || h.sustituidos)
             .map(([clave, h]) => `${APARTADOS[clave].etiqueta}: ${[h.nuevos ? `${h.nuevos} nuevos` : "", h.sustituidos ? `${h.sustituidos} sustituidos` : ""].filter(Boolean).join(", ")}`);
         if (fallos.length) lineas.push(`No se pudieron importar: ${fallos.join(", ")}`);
         if (hechos.npc.nuevos || hechos.npc.sustituidos) ctx.trasImportar.npc();
         if (hechos.objetos.nuevos || hechos.objetos.sustituidos) ctx.trasImportar.objetos();
+        if (hechos.artes.nuevos || hechos.artes.sustituidos) ctx.trasImportar.artes();
         if (hechos.recetas.nuevos || hechos.recetas.sustituidos) ctx.trasImportar.recetas();
         if (personajes.length) ctx.trasImportar.personajes(personajes);
         filas = [];
@@ -432,6 +443,14 @@ export function inicializarPaqueteMaster(contexto) {
             pintarVistaPrevia();
             return;
         }
+        const todosDestino = e.target.closest("[data-todos-destino]");
+        if (todosDestino) {
+            reproducir("click");
+            const apartado = todosDestino.closest("[data-apartado]").dataset.apartado;
+            filas.forEach(f => { if (f.apartado === apartado && f.destino) f.destino = todosDestino.dataset.todosDestino; });
+            pintarVistaPrevia();
+            return;
+        }
         const todos = e.target.closest("[data-todos]");
         if (todos && !todos.disabled) {
             reproducir("click");
@@ -444,6 +463,11 @@ export function inicializarPaqueteMaster(contexto) {
         const i = Number(boton?.closest("[data-fila]")?.dataset.fila);
         if (!boton || boton.disabled || !filas[i]) return;
         reproducir("click");
+        if (boton.dataset.accion === "destino") {
+            filas[i].destino = filas[i].destino === "campana" ? "general" : "campana";
+            pintarVistaPrevia();
+            return;
+        }
         editarFila(i, boton.dataset.accion === "editarObjeto" ? Number(boton.dataset.objeto) : null);
     });
 }

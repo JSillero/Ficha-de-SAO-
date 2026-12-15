@@ -67,9 +67,9 @@ import { inicializarVentanas, abrirCapa, cerrarCapa } from "./ventanas.js";
 import {
     inicializarOnline, getEstadoOnline, getPersonajesSala, getTodosPersonajesSala, getSalaMaster, pedirFichasJugadores, enviarCambiosMaster, avisarNombrePersonaje, setIdPersonajeNube, motivoNombreNoDisponible,
     abrirAmigos, abrirAnadirAmigo, abrirGrupo, crearGrupo, salirGrupo, getGrupoSala, avisarEstadoGrupo, avisarEstadoMascota, avisarTurno, tomarTurnosPorAnunciar, apuntarTurnosDeEvento, verTurnoSala, abrirCuenta, abrirSala, abrirPersonajesNube,
-    guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
+    guardarEnNube, compartirArte, editarArteSala, quitarArteDeSala, quitarArtesDeSalaSinAviso, publicarEstadoDe, estaOcultoEnSala, salirPorMuerte, ponerFranja, colorFranja, rellenarBarrasFases,
     esDelMasterDeSala, soyMasterDeSala, guardarArtesSalaLote,
-    pisoSala, cambiarPisoSala, alCambiarPisoSala
+    pisoSala, cambiarPisoSala, alCambiarPisoSala, configSala
 } from "./interfazOnline.js";
 import {
     ZONAS, MOTIVOS_ZONA, cambiarZona, esZonaSegura, baulAccesible, puedeRepartirHabilidades, puedeRecibirDanno,
@@ -86,8 +86,11 @@ import { inicializarDificultad, abrirConfigDificultad } from "./interfazDificult
 import { habilidadesTirada, CARACTERISTICA_HABILIDAD } from "./dificultad.js";
 import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
-import { pisoDeNivel, expSegunPiso, esPisoInferior, EXP_PISO_INFERIOR } from "./pisos.js";
-import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos, subirObjetosComunes } from "./interfazCompendioObjetos.js";
+import { getCampanaActual, ocultaFijaEn, visibleEn } from "./campanas.js";
+import { inicializarCampanas, migrarArtesSala } from "./interfazCampanas.js";
+import { inicializarBiblioteca, abrirBiblioteca } from "./interfazBiblioteca.js";
+import { pisoDeNivel, expSegunPiso, esPisoInferior, EXP_PISO_INFERIOR, pisoPorRequisitos } from "./pisos.js";
+import { inicializarCompendioObjetos, anadirAlCompendio, trasImportarObjetos, subirObjetosComunes, refrescarObjetosSala } from "./interfazCompendioObjetos.js";
 import { inicializarPaqueteMaster, abrirExportarMaster, abrirExportarGrupo, elegirFicheroMaster, importarConVistaPrevia } from "./interfazPaqueteMaster.js";
 import { inicializarTrueque, comprobarTruequeColgado } from "./interfazTrueque.js";
 import { inicializarRecompensas, abrirRecompensasMaster, MAX_OBJETOS_RECOMPENSA, MAX_PA_PV } from "./interfazRecompensas.js";
@@ -99,14 +102,14 @@ import { inicializarCreacion, abrirCreacion, abrirCreacionesMaster, creacionesPe
     exportarHistorialCreaciones, trasImportarRecetas } from "./interfazCreacion.js";
 import { pintarIconos, crearFichas, crearRejilla, ponerResumen, prepararFormularioSao } from "./formularioSao.js";
 import { reproducir, iniciarBucle, pararBucle, precargarSonidos, estaSilenciado, setSilenciado } from "./sonidos.js";
-import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarHemorragia, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad, comprobarInventarioRapido } from "./debug.js";
+import { ejecutarDebug, crearPersonajePrueba, validarFicha, comprobarEfectosNuevos, comprobarHemorragia, comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad, comprobarInventarioRapido, comprobarCampanas } from "./debug.js";
 import {
     descargarCatalogo, copiarDelCatalogo, estadoRequisitos, motivoRequisitos, ranurasUsadas, PARTES_USO_ARTE,
     equiparArte, desequiparArte, motivoNoEquiparArte, motivoNoDesequiparArte, usarArte, motivoNoUsarArte, partesDeArte,
     cargarArte, cargarRequisito, cumpleRequisitos, ajustarMemoriaArtes, GRUPOS_ARTE, TIPOS_REQUISITO,
     CATEGORIA_SIN_CATALOGAR, categoriaPorDefecto, normalizarCategoria, etiquetaCategoria,
     desbloqueosDisponibles, desbloqueosNaturales, anadirDesbloqueos, quitarDesbloqueos, motivoNoConseguirArte, conseguirArte,
-    esArteDeEscudo, costePAPara, motivoInactiva, crearOnirica, motivoNoCrearOnirica, arteActiva, puedeTenerOniricas,
+    esArteDeEscudo, costePAPara, pisoDeArte, motivoInactiva, crearOnirica, motivoNoCrearOnirica, arteActiva, puedeTenerOniricas,
     cargarCaraDado, caraDadoVacia, MIN_CARAS_DADO_ARTE, MAX_CARAS_DADO_ARTE, MAX_RETIRADAS_DADO_ARTE, MAX_MULT_BONO_CAC,
     ETIQUETAS_CARACTERISTICA, ETIQUETAS_HABILIDAD, ETIQUETAS_ARMADURA as ETIQUETAS_TIPO_ARMADURA,
     ETIQUETAS_PROFESION as ETIQUETAS_PROFESION_ARTE,
@@ -7384,11 +7387,13 @@ function requisitosArteHtml(arte) {
  * Fila de un arte. En el catálogo (enCatalogo) solo tiene el botón Añadir; motivoAnadir lo bloquea
  * (ya la tiene o no quedan desbloqueos).
  */
-function filaArte(arte, indice, { enCatalogo = false, motivoAnadir = null, autor = null, quitable = false, editable = false } = {}) {
+function filaArte(arte, indice, { enCatalogo = false, motivoAnadir = null, autor = null, quitable = false, editable = false, piso = null } = {}) {
     const activa = arte.tipo === "activa";
     const inactiva = arte.equipada && motivoInactiva(personaje, arte);
+    // piso: catálogo del máster (marca de piso de cada arte, pisoDeArte)
     const coste = [activa ? `${arte.costePA} PA` : "Pasiva",
-        arte.onirica ? "Onírica" : arte.prestada ? "Sin memoria" : `${arte.ranuras} ranura${arte.ranuras === 1 ? "" : "s"}`].join(" · ");
+        arte.onirica ? "Onírica" : arte.prestada ? "Sin memoria" : `${arte.ranuras} ranura${arte.ranuras === 1 ? "" : "s"}`,
+        piso ? `Piso ${piso}` : null].filter(Boolean).join(" · ");
 
     let botones;
     if (arte.prestada) {
@@ -7403,8 +7408,8 @@ function filaArte(arte, indice, { enCatalogo = false, motivoAnadir = null, autor
             + (activa ? botonObjeto("usar", "usar", motivoUsar || `Usar (${arte.costePA} PA)`, Boolean(motivoUsar)) : "");
     } else if (enCatalogo) {
         const textoAnadir = objetivoCatalogo?.pj?.esNpc ? "Añadir (queda equipada)" : "Añadir a las artes sin equipar (gasta 1 desbloqueo de arte)";
-        botones = (editable ? botonObjeto("editarSala", "editar", "Editar arte compartida") : "")
-            + (quitable ? botonObjeto("quitarSala", "descartar", "Quitar del catálogo de la sala") : "")
+        botones = (editable ? botonObjeto("editarSala", "editar", "Editar arte del catálogo") : "")
+            + (quitable ? botonObjeto("quitarSala", "descartar", "Quitar del catálogo") : "")
             + botonObjeto("anadir", "artesSinEquipar", motivoAnadir || textoAnadir, Boolean(motivoAnadir));
     } else if (arte.equipada && personaje.esNpc) {
         const motivoUsar = activa ? motivoNoUsarArte(personaje, arte) : null;
@@ -7695,11 +7700,15 @@ function inicializarConfirmar() {
  * Pregunta sí / no con una ventana SAO.
  * @returns {Promise<boolean>} true si se acepta
  */
-function confirmarSao({ titulo = "Confirmar", texto }) {
+function confirmarSao({ titulo = "Confirmar", texto, lineas = [] }) {
     const modalEl = document.getElementById("modalConfirmar");
     resolverConfirmar?.(false); // una pregunta anterior sin responder cuenta como cancelada
     document.getElementById("modalConfirmarLabel").textContent = titulo;
     document.getElementById("textoConfirmar").textContent = texto;
+    // lineas: lista debajo del texto (p. ej. lo que se borra al salir de una sala de prueba), texto plano
+    const lista = document.getElementById("listaConfirmar");
+    lista.hidden = !lineas.length;
+    lista.innerHTML = lineas.map(l => `<li>${escaparHtml(l)}</li>`).join("");
     return new Promise(resolve => {
         resolverConfirmar = resolve;
         const origen = document.querySelector(".modal.show");
@@ -8005,7 +8014,27 @@ function inicializarFormularioArte() {
             ? `${requisitos.length} requisito${requisitos.length === 1 ? "" : "s"}${alternativos ? ` (${alternativos} alternativo${alternativos === 1 ? "" : "s"})` : ""}`
             : (campo("arteNotaRequisitos").value.trim() ? "Solo otros requisitos" : "Ninguno"));
         pintarCategoria();
+        pintarPisoArte();
     };
+    /* Piso del arte (solo el máster, catálogo y biblioteca): sigue a sus requisitos (pisoPorRequisitos) hasta que se
+       toca; entonces queda fijo (arte.piso) y ↺ lo devuelve a «por requisitos» */
+    let pisoFijo = false;
+    const pisoRequisitos = () => pisoPorRequisitos(requisitos.map(cargarRequisito).filter(Boolean));
+    const pintarPisoArte = () => {
+        const input = campo("artePiso");
+        if (!pisoFijo && document.activeElement !== input) input.value = pisoRequisitos();
+        campo("textoPisoArte").textContent = pisoFijo ? `Por requisitos: ${pisoRequisitos()}` : "Por requisitos";
+        campo("btnPisoArteRequisitos").hidden = !pisoFijo;
+        input.dispatchEvent(new Event("change")); // − / + (actualizarPaso)
+    };
+    campo("artePiso").addEventListener("input", () => { pisoFijo = true; });
+    campo("btnPisoArteRequisitos").innerHTML = iconoSao("deshacer");
+    campo("btnPisoArteRequisitos").addEventListener("click", () => {
+        reproducir("click");
+        pisoFijo = false;
+        pintarPisoArte();
+        pintarResumenesYVista();
+    });
     /* Categoría (al compartir o al editar una compartida): sugerida por el uso y los requisitos hasta que se escribe */
     const pintarCategoria = () => {
         const fila = campo("filaCategoriaArte");
@@ -8142,6 +8171,9 @@ function inicializarFormularioArte() {
         campo("arteNombre").value = arte ? datos.nombre : "";
         campo("arteTipo").value = datos.tipo;
         campo("arteRanuras").value = datos.ranuras;
+        pisoFijo = Boolean(datos.piso);
+        campo("artePiso").value = datos.piso ?? pisoPorRequisitos(datos.requisitos);
+        campo("filaPisoArte").hidden = !MODO_MASTER;
         campo("arteDescripcion").value = datos.descripcion;
         campo("arteNotaRequisitos").value = datos.notaRequisitos;
         requisitos = datos.requisitos.map(req => ({ ...req, tipos: req.tipos ? [...req.tipos] : undefined }));
@@ -8178,11 +8210,13 @@ function inicializarFormularioArte() {
         listaCaras.innerHTML = "";
         pintarCarasDado();
         campo("detallesDadoArte").open = false;
-        // Compartir en el catálogo de la sala: solo dentro de una sala
-        campo("filaCompartirArte").hidden = !getEstadoOnline().sala || Boolean(edicionSala) || objetivo.sinCompartir;
+        // Compartir en el catálogo de la sala: solo dentro de una sala. El máster, en su biblioteca (también sin sala)
+        campo("filaCompartirArte").hidden = !(getEstadoOnline().sala || MODO_MASTER) || Boolean(edicionSala) || objetivo.sinCompartir;
+        campo("etiquetaCompartirArte").textContent = MODO_MASTER && veTodasLasArtes()
+            ? "Añadir al catálogo de la campaña" : "Compartir en el catálogo de la sala";
         campo("arteCompartir").checked = false;
         // Si el arte salió de una compartida tuya, al volver a compartirla se propone su categoría actual
-        prepararCategoria(edicionSala ?? (arte?.idCatalogo ? artesSala.find(a => a.id === arte.idCatalogo) : null));
+        prepararCategoria(edicionSala ?? (arte?.idCatalogo ? entradaCatalogo(arte.idCatalogo) : null));
         aviso.textContent = "";
         pintarRequisitos();
         pintarMods();
@@ -8237,6 +8271,8 @@ function inicializarFormularioArte() {
             nombre, tipo,
             descripcion: campo("arteDescripcion").value.trim(),
             ranuras: Math.max(1, numero("arteRanuras")),
+            // Piso fijado a mano (solo el máster lo cambia; al editar, se conserva el que tuviera)
+            ...(MODO_MASTER ? (pisoFijo ? { piso: numero("artePiso") } : {}) : (edicion?.piso ? { piso: edicion.piso } : {})),
             requisitos: requisitos.map(cargarRequisito).filter(Boolean),
             notaRequisitos: campo("arteNotaRequisitos").value.trim(),
             modificadores: mods,
@@ -8272,7 +8308,7 @@ function inicializarFormularioArte() {
         // Arte compartida del catálogo de la sala: se guarda allí (no toca ningún personaje ni gasta desbloqueos)
         if (edicionSala) {
             const arteSala = cargarArte(datos);
-            editarArteSala(edicionSala, arteSala, categoriaFormulario(arteSala));
+            guardarEnCatalogo(edicionSala, arteSala, categoriaFormulario(arteSala));
             reproducir("click");
             ventana.cerrar();
             return;
@@ -8304,9 +8340,9 @@ function inicializarFormularioArte() {
         if (objetivo.alTerminar) objetivo.alTerminar();
         else actualizarTodo();
         ventana.cerrar();
-        if (!modoOnirica && campo("arteCompartir").checked && getEstadoOnline().sala) {
+        if (!modoOnirica && campo("arteCompartir").checked && !campo("filaCompartirArte").hidden) {
             // La copia de la ficha pasa a apuntar al arte compartida ("Ya la tienes" en el catálogo)
-            compartirArte(arte, artesSala, categoriaFormulario(arte)).then(id => {
+            compartirEnCatalogo(arte, categoriaFormulario(arte)).then(id => {
                 if (!id) return;
                 arte.idCatalogo = id;
                 actualizarTodo();
@@ -8373,16 +8409,68 @@ let catalogoArtes = [];
 let catalogoBase = [];
 /* Artes compartidas de la sala tal y como llegan (con autor): [{ id, autor, nombreAutor, arte }] */
 let artesSala = [];
+/* Artes de la biblioteca del máster (compendioObjetos, tipo "arte") que se ven en la campaña de la sala:
+   [{ id, categoria, arte, biblioteca: true }]. El máster, de su biblioteca; los jugadores, de la copia de la sala */
+let artesBiblioteca = [];
 
-/* Las compartidas van en las mismas categorías que las del catálogo: la suya (clave de GRUPOS_ARTE o texto libre)
-   o, si no tiene, la de por defecto (categoriaPorDefecto en artes.js) */
+/* ¿Ve el catálogo entero? Sin sala o el máster de la sala; los demás no ven las artes de pisos por encima del piso
+   más alto si la sala lo pide (configSala: ocultarArtesPiso, pisoArtes) */
+const veTodasLasArtes = () => !getEstadoOnline().sala || soyMasterDeSala();
+
+/* Catálogo = las fijas (data/artes.json) que no se ocultan en la campaña + las de la biblioteca de la campaña + las
+   compartidas por los jugadores en la sala. Las de la biblioteca y las compartidas van en las mismas categorías: la
+   suya (clave de GRUPOS_ARTE o texto libre) o, si no tiene, la de por defecto (categoriaPorDefecto en artes.js) */
 function rehacerCatalogo() {
-    const deSala = artesSala.map(({ id, arte, categoria }) => {
+    const { sala } = getEstadoOnline();
+    const campana = getCampanaActual();
+    const propia = MODO_MASTER && (!sala || soyMasterDeSala());
+    // Jugador: la copia de los objetos comunes solo vale si es la del máster de esta sala
+    const copiaValida = propia || (sala && compendioObjetos.infoSala().dueno === sala.master);
+    const meta = propia ? compendioObjetos.metaPropio() : copiaValida ? compendioObjetos.metaSala() : null;
+    artesBiblioteca = !copiaValida ? [] : compendioObjetos.listarArtes(propia ? "propio" : "sala", campana ?? undefined)
+        .map(({ id, categoria, arte }) => ({ id, categoria, arte, biblioteca: true }));
+    const aCatalogo = ({ id, arte, categoria }) => {
         const copia = cargarArte({ ...arte, id, idCatalogo: null, equipada: false });
         copia.grupo = normalizarCategoria(categoria) ?? categoriaPorDefecto(copia);
         return copia;
-    }).sort((x, y) => x.nombre.localeCompare(y.nombre));
-    catalogoArtes = [...catalogoBase, ...deSala];
+    };
+    const otras = [...artesBiblioteca, ...artesSala].map(aCatalogo).sort((x, y) => x.nombre.localeCompare(y.nombre));
+    const config = sala ? configSala() : null;
+    const limitePiso = !veTodasLasArtes() && config?.ocultarArtesPiso ? config.pisoArtes : Infinity;
+    catalogoArtes = [...catalogoBase.filter(arte => !campana || !meta || !ocultaFijaEn(meta, arte.id).includes(campana)), ...otras]
+        .filter(arte => pisoDeArte(arte) <= limitePiso);
+}
+/** Entrada de un arte del catálogo que no es fija: de la sala (con autor) o de la biblioteca, o null */
+const entradaCatalogo = (id) => artesSala.find(a => a.id === id) ?? artesBiblioteca.find(a => a.id === id) ?? null;
+
+/* Biblioteca del máster: después de cambiarla se repinta el catálogo y se sube (con los objetos comunes) */
+function trasCambiarBiblioteca() {
+    rehacerCatalogo();
+    actualizarCatalogoArtes();
+    subirObjetosComunes();
+}
+
+/* El máster guarda en su biblioteca (campaña de la sala, o General sin sala); los demás, en el catálogo de la sala.
+   Si el arte ya salió de una de la biblioteca (idCatalogo), la sustituye. Devuelve el id */
+async function compartirEnCatalogo(arte, categoria) {
+    if (!MODO_MASTER || (getEstadoOnline().sala && !soyMasterDeSala())) return compartirArte(arte, artesSala, categoria);
+    const id = compendioObjetos.entradaDe(arte.idCatalogo)?.tipo === "arte" && compendioObjetos.guardarArte(arte.idCatalogo, arte, { categoria })
+        ? arte.idCatalogo
+        : compendioObjetos.anadirArte(arte, { categoria });
+    if (!id) return null;
+    trasCambiarBiblioteca();
+    mostrarPopupInfo("Arte en el catálogo", [escaparHtml(`${arte.nombre} está en la biblioteca de la campaña.`)]);
+    return id;
+}
+/* Editar una del catálogo que no es fija: la de la biblioteca, aquí; la de la sala, en la sala (conserva su autor) */
+async function guardarEnCatalogo(entrada, arte, categoria) {
+    if (!entrada.biblioteca) return editarArteSala(entrada, arte, categoria);
+    const ok = compendioObjetos.guardarArte(entrada.id, arte, { categoria });
+    if (ok) {
+        trasCambiarBiblioteca();
+        mostrarPopupInfo("Arte actualizada", [escaparHtml(`${arte.nombre} se ha actualizado en la biblioteca.`)]);
+    }
+    return ok;
 }
 
 /* Categoría con la que se muestra un arte del catálogo (las "propias" que pudiera haber, sin catalogar) */
@@ -8405,10 +8493,11 @@ function categoriaEscrita(valor) {
 
 /* Modo máster: añadir un arte de una ficha (equipada o sin equipar; también la de un jugador en lectura o el
    borrador del perfil) al catálogo de la sala. Si ya hay una con ese nombre, pregunta si sustituirla */
-const motivoNoAlCatalogo = () => (getEstadoOnline().sala ? null : "Entra en tu sala para añadir artes a su catálogo.");
+// El máster añade a su biblioteca (no necesita sala): en la campaña de la sala, o en General sin sala
+const motivoNoAlCatalogo = () => (MODO_MASTER || getEstadoOnline().sala ? null : "Entra en tu sala para añadir artes a su catálogo.");
 function botonAlCatalogo() {
     const motivo = motivoNoAlCatalogo();
-    const titulo = motivo || "Añadir al catálogo de la sala";
+    const titulo = motivo || "Añadir al catálogo de la campaña";
     return `<button type="button" class="btn-objeto btn-al-catalogo" data-accion="alCatalogo" title="${escaparHtml(titulo)}"
         aria-label="${escaparHtml(titulo)}" ${motivo ? "disabled" : ""}>${iconoSao("alCatalogo")}</button>`;
 }
@@ -8417,20 +8506,22 @@ async function anadirArteAlCatalogo(arte) {
     if (motivo) return mostrarPopupInfo("No se puede", [escaparHtml(motivo)]);
     // Copia limpia: sin el id de la ficha, de dónde salió ni si estaba equipada
     const limpia = cargarArte({ ...structuredClone(arte), id: undefined, idCatalogo: null, equipada: false });
-    const repetida = artesSala.find(a => normalizarTexto(a.arte?.nombre ?? "") === normalizarTexto(limpia.nombre));
+    const repetida = [...artesBiblioteca, ...artesSala].find(a => normalizarTexto(a.arte?.nombre ?? "") === normalizarTexto(limpia.nombre));
     if (repetida) {
         const ok = await confirmarSao({ titulo: "Ya está en el catálogo",
-            texto: `Ya hay un arte llamada ${repetida.arte.nombre} en el catálogo de la sala. ¿Sustituirla por esta?` });
-        if (ok) await editarArteSala(repetida, limpia, normalizarCategoria(repetida.categoria) ?? categoriaPorDefecto(limpia));
+            texto: `Ya hay un arte llamada ${repetida.arte.nombre} en el catálogo. ¿Sustituirla por esta?` });
+        if (ok) await guardarEnCatalogo(repetida, limpia, normalizarCategoria(repetida.categoria) ?? categoriaPorDefecto(limpia));
         return;
     }
-    await compartirArte(limpia, artesSala, categoriaPorDefecto(limpia));
+    await compartirEnCatalogo(limpia, categoriaPorDefecto(limpia));
 }
 
 function alCambiarArtesSala(lista) {
     artesSala = lista;
     rehacerCatalogo();
     actualizarCatalogoArtes();
+    // Las del máster pasan a su biblioteca (una vez: después ya no están en la sala)
+    if (MODO_MASTER) migrarArtesSala();
 }
 /* "cargando", "ok" o "error" */
 let estadoCatalogoArtes = "cargando";
@@ -8469,6 +8560,19 @@ function actualizarCatalogoArtes() {
     }
     const grupo = filtroGrupo.value;
     const tipo = document.getElementById("catalogoTipo").value;
+    // Máster (ve todas): marca de piso en cada fila y filtro de piso
+    const verPisos = MODO_MASTER && veTodasLasArtes();
+    const filtroPiso = document.getElementById("catalogoPiso");
+    filtroPiso.hidden = !verPisos;
+    const pisos = verPisos ? [...new Set(catalogoArtes.map(pisoDeArte))].sort((a, b) => a - b) : [];
+    const opcionesPiso = `<option value="">Todos los pisos</option>` + pisos.map(p => `<option value="${p}">Piso ${p}</option>`).join("");
+    if (filtroPiso.dataset.html !== opcionesPiso) {
+        const elegido = filtroPiso.value;
+        filtroPiso.innerHTML = opcionesPiso;
+        filtroPiso.dataset.html = opcionesPiso;
+        filtroPiso.value = pisos.includes(Number(elegido)) ? elegido : "";
+    }
+    const piso = verPisos ? Number(filtroPiso.value) || null : null;
     const soloCumplo = document.getElementById("catalogoSoloCumplo").checked;
     const tengo = new Set(pj.artes.map(arte => arte.idCatalogo).filter(Boolean));
     const sinDesbloqueos = objetivoCatalogo.libre ? null : motivoNoConseguirArte(pj);
@@ -8476,19 +8580,24 @@ function actualizarCatalogoArtes() {
     const visibles = catalogoArtes
         .map((arte, i) => ({ arte, i }))
         .filter(({ arte }) => (!grupo || categoriaEnCatalogo(arte) === grupo) && (!tipo || arte.tipo === tipo)
+            && (!piso || pisoDeArte(arte) === piso)
             && (!soloCumplo || cumpleRequisitos(pj, arte))
             && (!busqueda || normalizarTexto([arte.nombre, arte.descripcion, ...arte.etiquetas].join(" ")).includes(busqueda)));
 
     const opcionesFila = (arte) => {
         const deSala = artesSala.find(a => a.id === arte.id);
-        // Quitarla o editarla: su autor o el máster (lo comprueban también las reglas de Firestore)
-        const suya = Boolean(deSala) && [deSala.autor, salaActual?.master].includes(usuarioActual?.uid);
+        // Quitarla o editarla: su autor o el máster (lo comprueban también las reglas de Firestore); las de la
+        // biblioteca, el máster
+        const deBiblioteca = !deSala && artesBiblioteca.some(a => a.id === arte.id);
+        const suya = (Boolean(deSala) && [deSala.autor, salaActual?.master].includes(usuarioActual?.uid))
+            || (deBiblioteca && MODO_MASTER && veTodasLasArtes());
         return {
             enCatalogo: true,
             motivoAnadir: tengo.has(arte.id) ? "Ya la tienes" : sinDesbloqueos,
             autor: deSala?.nombreAutor ?? null,
             quitable: suya,
-            editable: suya
+            editable: suya,
+            piso: verPisos ? pisoDeArte(arte) : null
         };
     };
     const { usuario: usuarioActual, sala: salaActual } = getEstadoOnline();
@@ -8506,7 +8615,7 @@ function actualizarCatalogoArtes() {
 function inicializarCatalogoArtes() {
     const ventana = crearVentanaHija(document.getElementById("modalCatalogoArtes"));
     // Las opciones de #catalogoGrupo las pone actualizarCatalogoArtes (cambian con las categorías nuevas de la sala)
-    ["catalogoBuscar", "catalogoGrupo", "catalogoTipo", "catalogoSoloCumplo"].forEach(id => {
+    ["catalogoBuscar", "catalogoGrupo", "catalogoTipo", "catalogoPiso", "catalogoSoloCumplo"].forEach(id => {
         document.getElementById(id).addEventListener("input", actualizarCatalogoArtes);
     });
 
@@ -8514,13 +8623,21 @@ function inicializarCatalogoArtes() {
     ["btnAbrirCatalogoArtes", "btnCatalogoArtesNpc"].forEach(id => document.getElementById(id).addEventListener("click", (e) => {
         reproducir("click");
         objetivoCatalogo = { pj: personaje, libre: false, alTerminar: null };
-        actualizarCatalogoArtes();
+        alAbrirCatalogo();
         ventana.abrirDesde(e.target.closest(".modal"));
     }));
     abrirCatalogoEn = (opciones) => {
         objetivoCatalogo = { pj: opciones.pj, libre: Boolean(opciones.libre), alTerminar: opciones.alTerminar ?? null };
-        actualizarCatalogoArtes();
+        alAbrirCatalogo();
         ventana.abrirDesde(opciones.origen);
+    };
+    /* Al abrirlo se rehace (biblioteca y campaña al día); un jugador en una sala lee antes la copia del máster si ha
+       cambiado (1 lectura del índice, como mucho una vez cada 2 min: refrescarObjetosSala) */
+    const alAbrirCatalogo = () => {
+        rehacerCatalogo();
+        actualizarCatalogoArtes();
+        const { sala } = getEstadoOnline();
+        if (sala && !soyMasterDeSala()) refrescarObjetosSala().then(() => { rehacerCatalogo(); actualizarCatalogoArtes(); });
     };
     document.getElementById("modalCatalogoArtes").addEventListener("hidden.bs.modal", () => {
         objetivoCatalogo = { pj: personaje, libre: false, alTerminar: null };
@@ -8532,12 +8649,18 @@ function inicializarCatalogoArtes() {
         if (!boton || boton.disabled || !arte) return;
         reproducir("click");
         if (boton.dataset.accion === "quitarSala") {
-            confirmarSao({ titulo: "Quitar de la sala", texto: `¿Quitar ${arte.nombre} del catálogo de la sala? Quien ya la tenga la conserva.` })
-                .then(si => { if (si) quitarArteDeSala(arte.id, arte.nombre); });
+            const deBiblioteca = !artesSala.some(a => a.id === arte.id);
+            confirmarSao({ titulo: "Quitar del catálogo", texto: `¿Quitar ${arte.nombre} del catálogo${deBiblioteca ? " de la biblioteca" : " de la sala"}? Quien ya la tenga la conserva.` })
+                .then(si => {
+                    if (!si) return;
+                    if (!deBiblioteca) return quitarArteDeSala(arte.id, arte.nombre);
+                    compendioObjetos.borrarEntrada(arte.id);
+                    trasCambiarBiblioteca();
+                });
             return;
         }
         if (boton.dataset.accion === "editarSala") {
-            const entrada = artesSala.find(a => a.id === arte.id);
+            const entrada = entradaCatalogo(arte.id);
             if (entrada) abrirEditorArteSala(entrada, document.getElementById("modalCatalogoArtes"));
             return;
         }
@@ -8601,6 +8724,8 @@ function inicializarOpciones() {
             ...(MODO_MASTER ? [{ clave: "historialCreaciones", etiqueta: "Historial de creaciones", icono: "material", submenu: opcionesHistorialCreaciones }] : []),
             // Importar y exportar compendios, historial, artes de la sala y personajes (interfazPaqueteMaster.js)
             ...(MODO_MASTER ? [{ clave: "paqueteMaster", etiqueta: "Máster", icono: "compendio", submenu: () => [
+                // NPC, objetos comunes y artes por campaña (interfazBiblioteca.js)
+                { clave: "biblioteca", etiqueta: "Biblioteca de campañas…", icono: "compendio" },
                 { clave: "exportarMaster", etiqueta: "Exportar…", icono: "guardar" },
                 { clave: "importarMaster", etiqueta: "Importar…", icono: "cargar" },
                 // Protagonistas y personajes elegidos para el generador de contenido (exportarGrupo.js)
@@ -8665,6 +8790,11 @@ function inicializarOpciones() {
                     reproducir("click");
                     menu.cerrar({ sonido: false });
                     (clave === "exportarMaster" ? abrirExportarMaster : abrirExportarGrupo)();
+                    break;
+                case "biblioteca":
+                    reproducir("click");
+                    menu.cerrar({ sonido: false });
+                    abrirBiblioteca();
                     break;
                 case "configDificultad":
                     reproducir("click");
@@ -11101,6 +11231,8 @@ function inicializarDebug() {
         comprobarResistenciaPct, comprobarVentajaModificadores, comprobarDadoArte, comprobarApoyo, comprobarDificultad,
         // Inventario rápido del máster (inventarioRapido.js)
         comprobarInventarioRapido,
+        // Campañas, biblioteca y piso de las artes (con las 52 artes fijas: reparto de pisos esperado)
+        comprobarCampanas: () => comprobarCampanas(catalogoBase),
         // Recibir un golpe como desde un pop-up, p. ej. fichaDebug.recibirGolpe({ total: 5, efecto: { nombre: "X", estados:
         // [{ clave: "escudoInhabilitado", valor: 6, turnos: 3 }] } }, { tirada: 14 })
         recibirGolpe: (golpe, opciones = {}) => recibirGolpe({ total: 0, elemental: [], ...golpe }, { autor: "Prueba", titulo: "Prueba", ...opciones }),
@@ -11370,8 +11502,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (MODO_MASTER) {
         inicializarPaqueteMaster({
             artesSala: () => artesSala,
-            puedeArtes: () => (!getEstadoOnline().sala ? "Entra en tu sala para importar o exportar las artes de su catálogo."
-                : !soyMasterDeSala() ? "Solo el máster de la sala puede cambiar su catálogo de artes." : null),
             aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
             crearVentanaHija,
             candidatosGrupo: candidatosExportarGrupo,
@@ -11379,8 +11509,7 @@ document.addEventListener("DOMContentLoaded", () => {
             abrirEditorObjeto: (...args) => abrirEditorObjeto(...args),
             abrirEditorArte: (...args) => abrirEditorArte(...args),
             abrirPerfilImportando,
-            guardarArtes: guardarArtesSalaLote,
-            trasImportar: { npc: trasImportarNpc, objetos: trasImportarObjetos, recetas: trasImportarRecetas, personajes: trasImportarPersonajes },
+            trasImportar: { npc: trasImportarNpc, objetos: trasImportarObjetos, artes: trasCambiarBiblioteca, recetas: trasImportarRecetas, personajes: trasImportarPersonajes },
             // Vista previa: icono y detalle de objetos y artes (sin el pj de la ficha: no suma sus bonificadores)
             iconoObjeto, detalleObjeto, etiquetaTipoEquipo, detalleArte,
             etiquetaTipoObjeto: (objeto) => TIPOS_OBJETO[objeto.tipo]?.etiqueta ?? objeto.tipo,
@@ -11422,6 +11551,30 @@ document.addEventListener("DOMContentLoaded", () => {
         // Personajes del máster por id: { id, json, nombre, npc } (el de la ficha, con lo que tiene en pantalla)
         const enFicha = (id) => !lectura && !personaje.esMascota && id === personaje.idPersonaje;
         const delMaster = () => todosMaster().map(({ id, resumen }) => ({ id, nombre: resumen?.nombre || "Sin nombre", npc: Boolean(resumen?.npc) }));
+        // Biblioteca de campañas (interfazBiblioteca.js): NPC, objetos comunes y artes por campaña
+        inicializarBiblioteca({
+            crearVentanaHija,
+            confirmar: confirmarSaoYVolver,
+            aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
+            fijas: () => catalogoBase,
+            artesSala: () => artesSala,
+            iconoObjeto,
+            trasGuardar: ({ npc, objetos }) => {
+                if (npc) trasImportarNpc();
+                if (objetos) {
+                    trasImportarObjetos();
+                    rehacerCatalogo();
+                    actualizarCatalogoArtes();
+                }
+            },
+            quitarArtesSala: (ids) => quitarArtesDeSalaSinAviso(ids).catch(error => console.warn("No se pudieron quitar de la sala:", error))
+        });
+        [["btnBibliotecaCompendio", "modalCompendio"], ["btnBibliotecaCompendioObjetos", "modalCompendioObjetos"]].forEach(([boton, ventana]) => {
+            document.getElementById(boton).addEventListener("click", () => {
+                reproducir("click");
+                abrirBiblioteca(document.getElementById(ventana));
+            });
+        });
         inicializarInventarioRapido({
             personajes: () => [
                 ...delMaster().filter(p => !p.npc).map(p => ({ clave: `m:${p.id}`, nombre: p.nombre, tipo: "master" })),
@@ -11429,7 +11582,8 @@ document.addEventListener("DOMContentLoaded", () => {
             ],
             npcs: () => ({
                 sesion: delMaster().filter(p => p.npc && enSesionMaster(p.id)).map(p => ({ clave: `m:${p.id}`, nombre: p.nombre })),
-                plantillas: compendio.listar().map(p => ({ clave: `p:${p.id}`, nombre: p.nombre, piso: p.piso }))
+                plantillas: compendio.listar().filter(p => visibleEn(p, getCampanaActual()))
+                    .map(p => ({ clave: `p:${p.id}`, nombre: p.nombre, piso: p.piso }))
             }),
             cargarPaneles: async (claves) => {
                 const datos = new Map();
@@ -11460,18 +11614,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 return datos;
             },
-            comun: () => ({
-                objetos: compendioObjetos.listar("propio"),
-                artes: [
-                    ...catalogoBase.map(arte => ({ id: arte.id, origen: "base", categoria: categoriaEnCatalogo(arte), arte })),
-                    ...artesSala.map(entrada => ({
-                        id: entrada.id, origen: "sala", entrada,
-                        arte: { ...entrada.arte, id: entrada.id, idCatalogo: null },
-                        categoria: normalizarCategoria(entrada.categoria) ?? categoriaPorDefecto(cargarArte(entrada.arte))
-                    }))
-                ],
-                haySala: Boolean(getEstadoOnline().sala) && soyMasterDeSala()
-            }),
+            // Lo de la campaña de la sala (sin sala, todo): objetos comunes y catálogo (fijas, biblioteca y las de los
+            // jugadores). Las nuevas van a la biblioteca del máster (origen "sala" = no fija)
+            comun: () => {
+                rehacerCatalogo();
+                const fijas = new Set(catalogoBase.map(arte => arte.id));
+                return {
+                    objetos: compendioObjetos.listar("propio", getCampanaActual() ?? undefined),
+                    artes: catalogoArtes.map(arte => {
+                        if (fijas.has(arte.id)) return { id: arte.id, origen: "base", categoria: categoriaEnCatalogo(arte), arte };
+                        const entrada = entradaCatalogo(arte.id);
+                        return { id: arte.id, origen: "sala", entrada, arte: { ...arte, idCatalogo: null }, categoria: categoriaEnCatalogo(arte) };
+                    }),
+                    haySala: true
+                };
+            },
             categoriasCatalogo,
             guardarPanel: (panel, apartados) => {
                 if (panel.fuente === "ficha") {
@@ -11497,11 +11654,18 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 if (comun.cambiosObjetos.length) subirObjetosComunes();
                 if (!comun.cambiosArtes.length) return;
-                // Un solo lote; si la misma arte cambia dos veces, cuenta la última
-                const porId = new Map(comun.cambiosArtes.map(c => [c.id, c]));
-                await guardarArtesSalaLote([...porId.values()].map(c => ({
-                    arte: c.arte, id: c.sustituir?.id ?? null, categoria: c.categoria, autorOriginal: c.sustituir ?? null
-                })));
+                // Si la misma arte cambia dos veces, cuenta la última. Las nuevas y las de la biblioteca, en la
+                // biblioteca; las de los jugadores, en la sala (un solo lote, conserva su autor)
+                const porId = [...new Map(comun.cambiosArtes.map(c => [c.id, c])).values()];
+                porId.filter(c => !c.sustituir || c.sustituir.biblioteca).forEach(c => {
+                    if (c.sustituir) compendioObjetos.guardarArte(c.sustituir.id, c.arte, { categoria: c.categoria });
+                    else compendioObjetos.anadirArte(c.arte, { categoria: c.categoria });
+                });
+                trasCambiarBiblioteca();
+                const deSala = porId.filter(c => c.sustituir && !c.sustituir.biblioteca);
+                if (deSala.length) {
+                    await guardarArtesSalaLote(deSala.map(c => ({ arte: c.arte, id: c.sustituir.id, categoria: c.categoria, autorOriginal: c.sustituir })));
+                }
             },
             iconoObjeto: (objeto) => (objeto.tipo === "clave" ? "llave" : iconoObjeto(objeto)),
             detalleObjeto: (objeto) => (objeto.tipo === "clave" ? `Objeto clave${objeto.descripcion ? ` · ${objeto.descripcion}` : ""}`
@@ -11569,6 +11733,18 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!(MODO_MASTER ? restaurarMaster() : restaurarCache())) marcarGuardado();
     if (MODO_MASTER) actualizarHudMaster(); // el primer personaje se acaba de guardar
     // Online (Firebase): si la última vez se dejó la sesión abierta, se recupera con su sala
+    // Campañas (interfazCampanas.js): la de la sala decide qué se ve del catálogo, los objetos comunes y los NPC
+    inicializarCampanas({
+        esMaster: MODO_MASTER,
+        aviso: (titulo, lineas) => mostrarPopupInfo(escaparHtml(titulo), lineas.map(escaparHtml)),
+        confirmar: confirmarSaoYVolver,
+        artesSala: () => artesSala,
+        alCambiarCampana: () => {
+            rehacerCatalogo();
+            actualizarCatalogoArtes();
+            if (MODO_MASTER) actualizarHudMaster();
+        }
+    });
     inicializarOnline({
         modoMaster: MODO_MASTER,
         personaje: () => personaje,

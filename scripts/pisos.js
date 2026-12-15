@@ -67,3 +67,20 @@ export const esPisoInferior = (pisoEnemigo, nivelReceptor) =>
 export function expSegunPiso(exp, pisoEnemigo, nivelReceptor) {
     return exp > 0 && esPisoInferior(pisoEnemigo, nivelReceptor) ? Math.min(exp, EXP_PISO_INFERIOR) : exp;
 }
+
+/** Primer piso en el que una habilidad puede llegar a ese valor (máximo del último nivel del piso) */
+export function pisoDeHabilidad(valor) {
+    const v = Math.max(0, Math.trunc(Number(valor)) || 0);
+    for (let piso = 1; piso <= PISO_MAXIMO; piso++) if (maxHabilidadNivel(rangoPiso(piso).max) >= v) return piso;
+    return PISO_MAXIMO;
+}
+
+/* Piso de un arte por sus requisitos (artes.pisoDeArte): solo cuentan los de habilidad y nivel (las características
+   no). Los obligatorios, el mayor; de los alternativos, el menor. Sin ninguno, piso 1 */
+export function pisoPorRequisitos(requisitos) {
+    const pisoDe = (r) => r?.tipo === "habilidad" ? pisoDeHabilidad(r.valor) : r?.tipo === "nivel" ? pisoDeNivel(r.valor) : null;
+    const lista = Array.isArray(requisitos) ? requisitos : [];
+    const fijos = lista.filter(r => !r?.alternativo).map(pisoDe).filter(Number.isFinite);
+    const alternativos = lista.filter(r => r?.alternativo).map(pisoDe).filter(Number.isFinite);
+    return Math.max(1, ...fijos, alternativos.length ? Math.min(...alternativos) : 1);
+}

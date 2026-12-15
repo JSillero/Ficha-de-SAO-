@@ -10,6 +10,7 @@ import { ARMAS, TIPOS_DOS_MANOS, TIPOS_ESCUDO, TIPOS_ARMA_CAC, ELEMENTOS, cargar
 import { MANOS, partesDeMano } from "./turno.js";
 import { esZonaSegura, MOTIVOS_ZONA } from "./zonas.js";
 import { gastarEstricto } from "./objetos.js";
+import { pisoPorRequisitos } from "./pisos.js";
 import { calcularDannoAtaque, dannoElementalArma } from "./ataque.js";
 import { cargarEstadosAlAcertar, anadirEstadosAlGolpe } from "./estadosAlAcertar.js";
 import { partesExtra, partesDeEquipoNpc, PARTE_DE_MANO, esPesadilla } from "./npc.js";
@@ -267,7 +268,15 @@ export function cargarArte(datos = {}) {
     // pasivas al mostrarlas). Solo se guarda si tiene, así las artes antiguas no cambian
     const apoyo = cargarApoyo(datos.apoyo);
     if (apoyo) arte.apoyo = apoyo;
+    // Piso fijado a mano (catálogo y biblioteca del máster). Sin él, pisoDeArte lo calcula por requisitos
+    const piso = Math.trunc(Number(datos.piso));
+    if (piso >= 1 && piso <= 100) arte.piso = piso;
     return arte;
+}
+
+/** Piso del arte: el fijado o, si no, el de sus requisitos de habilidad y nivel (pisoPorRequisitos) */
+export function pisoDeArte(arte) {
+    return arte?.piso >= 1 ? arte.piso : pisoPorRequisitos(arte?.requisitos);
 }
 
 /* Artes con dado ______________________________________________________________

@@ -3,6 +3,7 @@
  * La lógica de red está en online/servicio.js; aquí solo hay DOM. interfaz.js llama a inicializarOnline
  * con lo que necesita de la ficha (contexto) y añade las opciones al menú de opciones. */
 import * as servicio from "./online/servicio.js";
+import { EMULADOR } from "./online/config.js";
 import { configurarOrigen, setPublicador, recibirEvento, emitirPrivado, registrarManejador, PARA_TODOS } from "./eventos.js";
 import { escaparHtml } from "./html.js";
 import { iconoSao } from "./iconos.js";
@@ -240,6 +241,8 @@ export const alCambiarSesionOnline = (cb) => servicio.alCambiarEstado(cb);
 
 export async function inicializarOnline(contexto) {
     ctx = contexto;
+    // ?emulador: franja para no confundir el emulador local con la nube real
+    document.getElementById("avisoEmulador").hidden = !EMULADOR;
     // Modo máster: en su sala entran sus personajes de la sesión, no la pestaña
     if (ctx.modoMaster && ctx.master?.proveedorSala) servicio.configurarMaster(ctx.master.proveedorSala);
     if (!ctx.modoMaster) idPersonajeNube = leerIdNube();
@@ -492,6 +495,15 @@ function alEditarPisoSala() {
 export const pisoSala = () => servicio.getPisoSala();
 export const cambiarPisoSala = (piso) => servicio.cambiarPisoSala(piso);
 export const alCambiarPisoSala = (cb) => servicio.alCambiarPiso(cb);
+/* Campaña y opciones de la sala (interfazCampanas.js): { campana, pisoArtes, ocultarArtesPiso, prueba } */
+export const configSala = () => servicio.getConfigSala();
+export const cambiarConfigSala = (cambios) => servicio.cambiarConfigSala(cambios);
+export const alCambiarConfigSala = (cb) => servicio.alCambiarConfigSala(cb);
+/* Antes de salir de la sala con el botón (sala de prueba, interfazCampanas.js): async (sala) → función que se llama
+   después de salir, o null */
+let antesDeSalirSala = null;
+export const setAntesDeSalirSala = (fn) => { antesDeSalirSala = fn; };
+export const repintarMisSalas = () => { if (el("modalSala").classList.contains("show")) pintarMisSalas(); };
 
 /* Jugadores conectados y sus personajes. Es el único sitio donde sale el nombre de usuario (se lee de la
  * nube solo aquí, al abrir la ventana, y queda en caché). El máster ve también los ocultos y puede ocultar
@@ -578,7 +590,8 @@ async function pintarMisSalas() {
         lista.innerHTML = salas.length ? salas.map(sala => `
             <div class="fila-online" data-codigo="${escaparHtml(sala.codigo)}">
                 <span class="nombre-online">${escaparHtml(sala.nombre)}
-                    <span class="texto-online-secundario">${escaparHtml(sala.codigo)}${sala.master === uid ? " · eres el máster" : ""}</span>
+                    <span class="texto-online-secundario">${escaparHtml(sala.codigo)}${sala.master === uid ? " · eres el máster" : ""}${
+                        sala.master === uid && sala.campana?.nombre ? ` · ${escaparHtml(sala.campana.nombre)}` : ""}${sala.master === uid && sala.prueba ? " · prueba" : ""}</span>
                 </span>
                 ${sala.codigo === actual
                     ? `<span class="texto-online-secundario">Estás aquí</span>`
@@ -649,9 +662,12 @@ function inicializarSala() {
             operar("avisoSala", () => servicio.expulsar(jugador));
         }
     });
-    el("btnSalirSala").addEventListener("click", () => {
+    el("btnSalirSala").addEventListener("click", async () => {
         reproducir("click");
+        const sala = servicio.getEstado().sala;
+        const despues = antesDeSalirSala && sala ? await antesDeSalirSala(sala) : null;
         servicio.salirSala();
+        despues?.();
         pintarMisSalas();
     });
     el("btnCopiarCodigoSala").addEventListener("click", async () => {
@@ -845,6 +861,13 @@ export async function guardarArtesSalaLote(lista) {
         return null;
     }
 }
+
+/** Quita varias artes del catálogo de la sala sin avisar (las del máster al pasar a su biblioteca, interfazCampanas.js) */
+export async function quitarArtesDeSalaSinAviso(ids) {
+    for (const id of ids) await servicio.borrarArteSala(id);
+}
+/** Salas en las que estás: [{ codigo, nombre, master, campana, prueba }] (1 consulta) */
+export const misSalasOnline = () => servicio.misSalas();
 
 export async function quitarArteDeSala(id, nombre) {
     try {

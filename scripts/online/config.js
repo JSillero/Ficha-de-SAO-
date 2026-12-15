@@ -11,3 +11,12 @@ export const firebaseConfig = {
 
 /* Versión del SDK modular que se carga desde el CDN de Google (sin npm ni bundler) */
 export const VERSION_SDK_FIREBASE = "10.12.2";
+
+/* Emulador local de Firebase (Local Emulator Suite, `npm run emulador`): con ?emulador en la URL, servicio.js
+ * usa Auth y Firestore del emulador en lugar de la nube. El proyecto es "demo-…": si algo no se redirigiera al
+ * emulador, fallaría en vez de tocar los datos reales. Los puertos son los de firebase.json. */
+export const EMULADOR = typeof location !== "undefined" && new URLSearchParams(location.search).has("emulador");
+export const PROYECTO_EMULADOR = "demo-fichasao";
+export const HOST_EMULADOR = "127.0.0.1";
+export const PUERTO_AUTH_EMULADOR = 9099;
+export const PUERTO_FIRESTORE_EMULADOR = 8085;

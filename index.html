@@ -119,6 +119,8 @@
 
     <!-- Modo lectura del máster (pintarAvisoLectura en interfaz.js): de quién es la ficha y cómo volver -->
     <div id="avisoLectura" class="aviso-lectura" role="status" hidden></div>
+    <!-- Con ?emulador (inicializarOnline en interfazOnline.js): todo lo online va al emulador local, no a la nube -->
+    <div id="avisoEmulador" class="aviso-lectura" role="status" hidden>Emulador local de Firebase: nada de esto va a la nube real</div>
 
     <main id="pag1">
         <div class="layout">
@@ -1252,6 +1254,13 @@
                     </div>
                 </div>
                 <div class="modal-body">
+                    <!-- En su sala: solo los de su campaña o todos (pintarPersonajesMaster) -->
+                    <div class="form-sao fichas-campana-personajes">
+                        <div class="fichas-sao" id="fichasCampanaPersonajes" role="radiogroup" aria-label="Personajes" hidden>
+                            <button type="button" class="ficha-sao" role="radio" data-ver="campana" aria-checked="true">Campaña</button>
+                            <button type="button" class="ficha-sao" role="radio" data-ver="todas" aria-checked="false">Todas</button>
+                        </div>
+                    </div>
                     <div id="listaPersonajesMaster" class="lista-objetos"></div>
                 </div>
                 <div class="modal-footer">
@@ -1313,6 +1322,7 @@
                 <div class="modal-header cabecera-apilada">
                     <h5 class="modal-title" id="modalCompendioLabel">Compendio de NPC</h5>
                     <div class="botones-cabecera-modal">
+                        <button type="button" class="btn-cabecera" id="btnBibliotecaCompendio" title="Mover y copiar NPC, objetos y artes entre campañas">Biblioteca</button>
                         <button type="button" class="btn-cabecera" id="btnImportarCompendio">Importar</button>
                         <button type="button" class="btn-cabecera" id="btnExportarCompendio">Exportar</button>
                         <button type="button" class="btn-cabecera" id="btnCrearNpcCompendio">+ Crear NPC</button>
@@ -1350,6 +1360,7 @@
                 <div class="modal-header cabecera-apilada">
                     <h5 class="modal-title" id="modalCompendioObjetosLabel">Objetos comunes</h5>
                     <div class="botones-cabecera-modal permitido-lectura" id="botonesCompendioObjetos">
+                        <button type="button" class="btn-cabecera" id="btnBibliotecaCompendioObjetos" title="Mover y copiar NPC, objetos y artes entre campañas">Biblioteca</button>
                         <button type="button" class="btn-cabecera" id="btnImportarCompendioObjetos">Importar</button>
                         <button type="button" class="btn-cabecera" id="btnExportarCompendioObjetos">Exportar</button>
                         <button type="button" class="btn-cabecera" id="btnDesdeFichaCompendioObjetos">Desde la ficha</button>
@@ -1444,6 +1455,97 @@
 
     <!-- Inventario rápido del máster (interfazInventarioRapido.js; reglas en inventarioRapido.js): mover objetos, equipo y
          artes entre personajes, NPC, objetos comunes y el catálogo de artes, y cambiar sus valores. También en modo lectura -->
+    <!-- Biblioteca de campañas del máster (interfazBiblioteca.js, biblioteca.js): una columna por campaña (General y hasta
+         3 más), arrastrar mueve y con Ctrl o «Copiar» copia; todo se aplica al guardar -->
+    <div class="modal fade modal-sao ventana-master" id="modalBiblioteca" tabindex="-1" aria-labelledby="modalBibliotecaLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg ir-dialogo" id="dialogoBiblioteca">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalBibliotecaLabel">Biblioteca de campañas</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="form-sao ir-ventana" id="formBiblioteca">
+                        <div class="fichas-sao" id="bibCampanas" aria-label="Campañas a la vista"></div>
+                        <div class="ir-barra">
+                            <div class="fichas-sao" id="bibTipos" role="radiogroup" aria-label="Qué se ve"></div>
+                            <button type="button" class="ficha-sao" id="bibCopiar" role="switch" aria-checked="false" title="Al soltar se copia en vez de mover (también manteniendo Ctrl)">Copiar</button>
+                        </div>
+                        <div class="ir-filtros bib-filtros">
+                            <div class="fichas-sao" id="bibFiltroTipo" role="radiogroup" aria-label="Tipo"></div>
+                            <div class="ir-piso-filtro">
+                                <label for="bibPisoFiltro">Todos los pisos</label>
+                                <input type="number" id="bibPisoFiltro" min="0" max="100" value="0" aria-label="Piso (0 = todos)">
+                            </div>
+                        </div>
+                        <div class="fichas-sao bib-filtros" id="bibFiltroSubtipo" role="radiogroup" aria-label="Subtipo" hidden></div>
+                        <p class="ir-pista" id="bibPista" role="status"></p>
+                        <div class="ir-tarjetas" id="bibColumnas"></div>
+                        <input type="file" id="fileBibliotecaCampana" accept=".json" hidden>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cerrar" aria-label="Cerrar"></button>
+                    <button type="button" class="btn-modal-sao deshacer" id="btnDeshacerBiblioteca" data-icono="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnGuardarBiblioteca" title="Guardar" aria-label="Guardar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Exportar una campaña de la biblioteca (interfazBiblioteca.js, exportarCampana) -->
+    <div class="modal fade modal-sao ventana-master" id="modalExportarCampana" tabindex="-1" aria-labelledby="modalExportarCampanaLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalExportarCampanaLabel">Exportar campaña</h5>
+                </div>
+                <div class="modal-body form-sao">
+                    <p class="texto-modal" id="textoExportarCampana"></p>
+                    <div class="ranura" id="filaExportarConGeneral">
+                        <span class="ranura-icono" data-icono="compendio"></span>
+                        <label class="ranura-etiqueta" for="exportarConGeneral">Incluir lo de General que se ve en esta campaña</label>
+                        <input type="checkbox" id="exportarConGeneral">
+                    </div>
+                    <p class="texto-modal">Las artes fijas del catálogo no van: las tiene todo el mundo. Se exporta lo que ves, aunque no esté guardado.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnExportarCampana" title="Exportar" aria-label="Exportar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Importar una campaña en la biblioteca (interfazBiblioteca.js, importarCampana): juntar con la del mismo nombre o
+         crear otra -->
+    <div class="modal fade modal-sao ventana-master" id="modalImportarCampana" tabindex="-1" aria-labelledby="modalImportarCampanaLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalImportarCampanaLabel">Importar campaña</h5>
+                </div>
+                <div class="modal-body form-sao">
+                    <div class="ranura">
+                        <span class="ranura-icono" data-icono="editar"></span>
+                        <label class="ranura-etiqueta" for="nombreImportarCampana">Campaña</label>
+                        <input type="text" id="nombreImportarCampana" maxlength="60">
+                    </div>
+                    <div class="ranura ranura-fichas" id="filaModoImportarCampana" hidden>
+                        <span class="ranura-icono" data-icono="duplicar"></span>
+                        <span class="ranura-etiqueta">Ya existe</span>
+                        <div class="fichas-sao" id="modoImportarCampana" role="radiogroup" aria-label="Qué hacer"></div>
+                    </div>
+                    <p class="texto-modal" id="resumenImportarCampana"></p>
+                    <p class="texto-modal">Para elegir entrada por entrada, usa Máster → Importar. Se aplica al guardar la biblioteca.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal-sao cancelar" data-bs-dismiss="modal" title="Cancelar" aria-label="Cancelar"></button>
+                    <button type="button" class="btn-modal-sao aceptar" id="btnImportarCampana" title="Importar" aria-label="Importar"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade modal-sao ventana-master" id="modalInventarioRapido" tabindex="-1" aria-labelledby="modalInventarioRapidoLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg ir-dialogo">
             <div class="modal-content">
@@ -2442,6 +2544,7 @@
                 </div>
                 <div class="modal-body">
                     <p id="textoConfirmar" class="texto-solicitud"></p>
+                    <ul id="listaConfirmar" class="lista-confirmar" hidden></ul>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn-modal-sao aceptar" id="btnAceptarConfirmar" title="Aceptar" aria-label="Aceptar"></button>
@@ -2559,6 +2662,14 @@
                                 <label class="ranura-etiqueta" for="arteRanuras">Ranuras</label>
                                 <input type="number" id="arteRanuras" min="1" value="1">
                             </div>
+                        </div>
+                        <!-- Piso del arte (solo el máster): por requisitos hasta que se toca; ↺ vuelve (interfaz.js, pintarPisoArte) -->
+                        <div class="ranura solo-arte no-onirica" id="filaPisoArte" hidden title="Los jugadores no ven las artes de pisos por encima del piso más alto de la sala, si la sala lo pide">
+                            <span class="ranura-icono" data-icono="mapa"></span>
+                            <label class="ranura-etiqueta" for="artePiso">Piso</label>
+                            <input type="number" id="artePiso" min="1" max="100" value="1">
+                            <span class="texto-rango-piso" id="textoPisoArte"></span>
+                            <button type="button" class="btn-objeto" id="btnPisoArteRequisitos" title="Volver al piso por requisitos" aria-label="Volver al piso por requisitos" hidden></button>
                         </div>
                         <!-- Activa: coste y combo -->
                         <div class="ranuras-dobles" data-tipo-arte="activa">
@@ -2739,7 +2850,7 @@
 
                         <div class="ranura solo-arte no-onirica" id="filaCompartirArte" hidden title="Los demás jugadores de la sala la verán en su catálogo">
                             <span class="ranura-icono" data-icono="online"></span>
-                            <label class="ranura-etiqueta" for="arteCompartir">Compartir en el catálogo de la sala</label>
+                            <label class="ranura-etiqueta" for="arteCompartir" id="etiquetaCompartirArte">Compartir en el catálogo de la sala</label>
                             <input type="checkbox" id="arteCompartir">
                         </div>
                         <!-- Categoría en el catálogo de la sala (al compartir o al editar una compartida; categoriaPorDefecto) -->
@@ -2776,6 +2887,8 @@
                             <option value="activa">Solo activas</option>
                             <option value="pasiva">Solo pasivas</option>
                         </select>
+                        <!-- Solo el máster: piso de las artes (pisoDeArte) -->
+                        <select id="catalogoPiso" aria-label="Piso" hidden></select>
                         <label><input type="checkbox" id="catalogoSoloCumplo"> Solo las que cumplo</label>
                     </div>
                     <div id="listaCatalogoArtes" class="lista-objetos"></div>
@@ -2870,6 +2983,36 @@
                             <label class="ranura-etiqueta" for="pisoSala">Piso</label>
                             <input type="number" id="pisoSala" min="1" max="100" value="1">
                             <span class="texto-rango-piso" id="rangoPisoSala"></span>
+                        </div>
+                        <!-- Campaña y opciones de la sala: solo el máster (interfazCampanas.js, pintarCampanaSala) -->
+                        <div id="campanaSala" hidden>
+                            <div class="ranura">
+                                <span class="ranura-icono" data-icono="compendio"></span>
+                                <span class="ranura-etiqueta">Campaña</span>
+                                <div class="fichas-sao" id="fichasCampanaSala" role="radiogroup" aria-label="Campaña de la sala"></div>
+                            </div>
+                            <div class="ranura" title="No ven en el catálogo las artes de pisos por encima del piso más alto">
+                                <span class="ranura-icono" data-icono="ocultar"></span>
+                                <label class="ranura-etiqueta" for="ocultarArtesPisoSala">Ocultar a los jugadores las artes de pisos superiores</label>
+                                <input type="checkbox" id="ocultarArtesPisoSala">
+                            </div>
+                            <details class="ranura-desplegable" id="detallesPisoArtesSala" hidden>
+                                <summary><span class="ranura-icono" data-icono="artes"></span><span class="ranura-etiqueta">Piso más alto de las artes</span><span class="ranura-resumen" id="resumenPisoArtesSala"></span></summary>
+                                <div class="ranura-cuerpo">
+                                    <p class="texto-modal">Los jugadores ven las artes hasta este piso. Sube solo al subir el piso de la sala; al bajarlo, se queda.</p>
+                                    <div class="ranura">
+                                        <span class="ranura-icono" data-icono="mapa"></span>
+                                        <label class="ranura-etiqueta" for="pisoArtesSala">Hasta el piso</label>
+                                        <input type="number" id="pisoArtesSala" min="1" max="100" value="1">
+                                        <span class="texto-rango-piso" id="avisoPisoArtesSala"></span>
+                                    </div>
+                                </div>
+                            </details>
+                            <div class="ranura" title="Al salir de la sala se borra lo de esta sala que solo está en este navegador">
+                                <span class="ranura-icono" data-icono="descartar"></span>
+                                <label class="ranura-etiqueta" for="pruebaSala">Sala de prueba: al salir se borra lo local</label>
+                                <input type="checkbox" id="pruebaSala">
+                            </div>
                         </div>
                         <div class="fila-online">
                             <button type="button" class="btn-cabecera" id="btnCopiarCodigoSala">Copiar código</button>

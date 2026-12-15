@@ -32,3 +32,9 @@ contexto-sao/
 
 # Pruebas manuales para el usuario (.claude/skills/pruebas-sao)
 pruebas-sao/
+
+# Emulador local de Firebase (npm run emulador): datos guardados con --guardar y registros
+.emulador-datos/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

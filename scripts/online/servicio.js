@@ -48,13 +48,17 @@
  * solo se leen al abrir la gestión de sala; la inactividad (24 h) se comprueba en local.
  *
  * El SDK solo se descarga al iniciar sesión, o al arrancar si la última vez se dejó la sesión abierta. */
-import { firebaseConfig, VERSION_SDK_FIREBASE } from "./config.js";
+import { firebaseConfig, VERSION_SDK_FIREBASE, EMULADOR, PROYECTO_EMULADOR, HOST_EMULADOR, PUERTO_AUTH_EMULADOR,
+    PUERTO_FIRESTORE_EMULADOR } from "./config.js";
 
 const URL_SDK = `https://www.gstatic.com/firebasejs/${VERSION_SDK_FIREBASE}/`;
 /* localStorage: hay sesión abierta (para cargar el SDK al arrancar) y última sala { codigo, nombre, master, actividad }.
-   La sala se guarda también en sessionStorage (propia de cada pestaña), que tiene preferencia al recargar. */
-const CLAVE_SESION = "fichaSesionOnline";
-const CLAVE_SALA = "fichaSalaOnline";
+   La sala se guarda también en sessionStorage (propia de cada pestaña), que tiene preferencia al recargar.
+   Con el emulador van aparte, para no mezclar su sesión y su última sala con las de la nube real. */
+const CLAVE_SESION = EMULADOR ? "emulador.fichaSesionOnline" : "fichaSesionOnline";
+const CLAVE_SALA = EMULADOR ? "emulador.fichaSalaOnline" : "fichaSalaOnline";
+/* Proyecto al que van las peticiones: el real o, con ?emulador, el de demostración del emulador */
+const PROYECTO = EMULADOR ? PROYECTO_EMULADOR : firebaseConfig.projectId;
 const LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /** Sin hacer nada en la sala durante este tiempo, se sale sola (salvo el máster). Se puede volver a entrar. */
@@ -75,7 +79,8 @@ const estado = { usuario: null, sala: null };
 let dejarDeEscuchar = [];
 const oyentes = {
     estado: new Set(), evento: new Set(), artesSala: new Set(), personajes: new Set(), salida: new Set(),
-    grupo: new Set(), salidaGrupo: new Set(), estadosSala: new Set(), jefes: new Set(), npcs: new Set(), piso: new Set()
+    grupo: new Set(), salidaGrupo: new Set(), estadosSala: new Set(), jefes: new Set(), npcs: new Set(), piso: new Set(),
+    configSala: new Set()
 };
 /* Jefes visibles de la sala (del registro del máster, no ocultos): [{ id, nombre, nivel, barras, estados, neutral }] */
 let jefesSala = [];
@@ -148,8 +153,15 @@ function cargarSdk() {
         import(`${URL_SDK}firebase-auth.js`),
         import(`${URL_SDK}firebase-firestore.js`)
     ]).then(([appMod, a, f]) => {
-        const app = appMod.initializeApp(firebaseConfig);
+        // Emulador: app con otro nombre (su sesión de Auth se guarda aparte de la real) y proyecto de demostración
+        const app = EMULADOR
+            ? appMod.initializeApp({ ...firebaseConfig, projectId: PROYECTO_EMULADOR }, "emulador")
+            : appMod.initializeApp(firebaseConfig);
         sdk = { auth: a.getAuth(app), db: f.getFirestore(app), a, f };
+        if (EMULADOR) {
+            a.connectAuthEmulator(sdk.auth, `http://${HOST_EMULADOR}:${PUERTO_AUTH_EMULADOR}`, { disableWarnings: true });
+            f.connectFirestoreEmulator(sdk.db, HOST_EMULADOR, PUERTO_FIRESTORE_EMULADOR);
+        }
         return sdk;
     }).catch(error => {
         promesaSdk = null; // se puede reintentar (p. ej. sin conexión)
@@ -973,7 +985,7 @@ function quitarPersonajeAlCerrar() {
 
 /* Borra esos campos del documento de sala con la API REST (fetch keepalive). Devuelve la promesa del fetch. */
 function enviarDesconexion(campos) {
-    const ruta = `projects/${firebaseConfig.projectId}/databases/(default)/documents`;
+    const ruta = `projects/${PROYECTO}/databases/(default)/documents`;
     const cuerpo = {
         writes: [{
             update: { name: `${ruta}/salas/${estado.sala.codigo}`, fields: {} },
@@ -981,7 +993,8 @@ function enviarDesconexion(campos) {
             currentDocument: { exists: true }
         }]
     };
-    return fetch(`https://firestore.googleapis.com/v1/${ruta}:commit`, {
+    const base = EMULADOR ? `http://${HOST_EMULADOR}:${PUERTO_FIRESTORE_EMULADOR}` : "https://firestore.googleapis.com";
+    return fetch(`${base}/v1/${ruta}:commit`, {
         method: "POST",
         keepalive: true,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenSesion}` },
@@ -1040,7 +1053,8 @@ async function limpiarEventosAntiguos(codigo) {
 export async function misSalas() {
     const { db, f, uid } = exigirUsuario();
     const resultado = await f.getDocs(f.query(f.collection(db, "salas"), f.where("miembros", "array-contains", uid)));
-    return resultado.docs.map(d => ({ codigo: d.id, nombre: d.data().nombre, master: d.data().master }))
+    return resultado.docs.map(d => ({ codigo: d.id, nombre: d.data().nombre, master: d.data().master,
+        campana: leerCampanaSala(d.data()), prueba: d.data().prueba === true }))
         .sort((x, y) => x.nombre.localeCompare(y.nombre));
 }
 
@@ -1172,8 +1186,10 @@ function escucharSala(codigo) {
         }
         estado.sala = { ...estado.sala, nombre: datos.nombre ?? estado.sala.nombre, ocultos: datos.ocultos ?? [] };
         const pisoAntes = getPisoSala();
+        const configAntes = JSON.stringify(getConfigSala());
         datosSala = datos;
         if (getPisoSala() !== pisoAntes) avisar("piso", getPisoSala());
+        if (JSON.stringify(getConfigSala()) !== configAntes) avisar("configSala", getConfigSala());
         personajesSala = leerPersonajes(datos);
         avisar("personajes", getPersonajesSala());
         jefesSala = leerJefes(datos);
@@ -1675,9 +1691,56 @@ export async function cambiarPisoSala(piso) {
     const { db, f } = exigirMaster();
     const n = Math.min(100, Math.max(1, Math.trunc(Number(piso)) || 1));
     if (n === getPisoSala()) return;
-    await f.updateDoc(f.doc(db, "salas", estado.sala.codigo), { piso: n });
+    // Subir el piso sube también el piso más alto de las artes, en la misma escritura (bajarlo no lo baja)
+    const cambios = { piso: n };
+    if (n > getConfigSala().pisoArtes) cambios.pisoArtes = n;
+    await f.updateDoc(f.doc(db, "salas", estado.sala.codigo), cambios);
 }
 export function alCambiarPiso(cb) { oyentes.piso.add(cb); return () => oyentes.piso.delete(cb); }
+
+/* Campaña y opciones de la sala (salas/{codigo}: campana { id, nombre }, pisoArtes, ocultarArtesPiso, prueba). Las
+   pone el máster y las leen todos del documento de sala, que ya se escucha. Sin los campos (salas antiguas): sin
+   campaña, el piso más alto de las artes es el de la sala, no se ocultan artes por piso y no es de prueba. */
+const MAX_NOMBRE_CAMPANA = 60;
+function leerCampanaSala(datos) {
+    const c = datos?.campana;
+    if (!c || typeof c !== "object" || typeof c.id !== "string" || !c.id) return null;
+    return { id: c.id.slice(0, MAX_NOMBRE_CAMPANA), nombre: String(c.nombre ?? "").slice(0, MAX_NOMBRE_CAMPANA) };
+}
+/** { campana: { id, nombre } | null, pisoArtes, ocultarArtesPiso, prueba, cargada } de la sala actual (cargada: ya ha
+    llegado el documento de la sala; antes, todo son valores por defecto) */
+export function getConfigSala() {
+    const piso = getPisoSala();
+    const n = Math.trunc(Number(datosSala?.pisoArtes));
+    return {
+        campana: leerCampanaSala(datosSala),
+        pisoArtes: Number.isFinite(n) && n >= 1 && n <= 100 ? Math.max(n, 1) : piso,
+        ocultarArtesPiso: datosSala?.ocultarArtesPiso === true,
+        prueba: datosSala?.prueba === true,
+        cargada: Boolean(datosSala)
+    };
+}
+/** Cambia la campaña o las opciones de tu sala ({ campana?, pisoArtes?, ocultarArtesPiso?, prueba? }): 1 escritura,
+    solo con lo que cambia */
+export async function cambiarConfigSala(cambios) {
+    const { db, f } = exigirMaster();
+    const actual = getConfigSala();
+    const datos = {};
+    if ("campana" in cambios) {
+        const c = cambios.campana;
+        const nueva = c ? { id: String(c.id).slice(0, MAX_NOMBRE_CAMPANA), nombre: String(c.nombre ?? "").trim().slice(0, MAX_NOMBRE_CAMPANA) } : null;
+        if (JSON.stringify(nueva) !== JSON.stringify(actual.campana)) datos.campana = nueva;
+    }
+    if ("pisoArtes" in cambios) {
+        const n = Math.min(100, Math.max(1, Math.trunc(Number(cambios.pisoArtes)) || 1));
+        if (n !== actual.pisoArtes || datosSala?.pisoArtes === undefined) datos.pisoArtes = n;
+    }
+    if ("ocultarArtesPiso" in cambios && Boolean(cambios.ocultarArtesPiso) !== actual.ocultarArtesPiso) datos.ocultarArtesPiso = Boolean(cambios.ocultarArtesPiso);
+    if ("prueba" in cambios && Boolean(cambios.prueba) !== actual.prueba) datos.prueba = Boolean(cambios.prueba);
+    if (!Object.keys(datos).length) return;
+    await f.updateDoc(f.doc(db, "salas", estado.sala.codigo), datos);
+}
+export function alCambiarConfigSala(cb) { oyentes.configSala.add(cb); return () => oyentes.configSala.delete(cb); }
 
 /** Echa a un jugador: sale de la sala, pero la conserva en "Tus salas" y puede volver a entrar */
 export async function expulsar(jugador) {
@@ -1911,7 +1974,9 @@ export async function leerIndiceCompendio(tipo = "npc", dueno = null) {
     const { db, f, uid } = exigirUsuario();
     const indice = await f.getDoc(f.doc(db, COMPENDIOS[tipo].coleccion, dueno ?? uid));
     if (!indice.exists()) return null;
-    return { actualizado: Number(indice.data().actualizado) || 0, total: Math.max(0, Math.trunc(Number(indice.data().paginas) || 0)) };
+    // meta: texto JSON con datos del compendio entero (objetos comunes: campañas y artes fijas ocultas), o null
+    const meta = typeof indice.data().meta === "string" ? indice.data().meta : null;
+    return { actualizado: Number(indice.data().actualizado) || 0, total: Math.max(0, Math.trunc(Number(indice.data().paginas) || 0)), meta };
 }
 
 /** Las páginas de un compendio ya leído su índice (1 lectura por página) */
@@ -1932,18 +1997,18 @@ export async function leerCompendio(tipo = "npc", dueno = null, siNoEs = null) {
     const { uid } = exigirUsuario();
     const indice = await leerIndiceCompendio(tipo, dueno);
     if (!indice) return null;
-    if (siNoEs !== null && indice.actualizado === siNoEs) return { actualizado: indice.actualizado, sinCambios: true };
-    return { actualizado: indice.actualizado, paginas: await leerPaginasCompendio(tipo, dueno ?? uid, indice.total) };
+    if (siNoEs !== null && indice.actualizado === siNoEs) return { actualizado: indice.actualizado, sinCambios: true, meta: indice.meta };
+    return { actualizado: indice.actualizado, meta: indice.meta, paginas: await leerPaginasCompendio(tipo, dueno ?? uid, indice.total) };
 }
 
 /** Sube las páginas cambiadas ({ n: texto }), borra las que sobran y actualiza el índice, todo a la vez */
-export async function guardarPaginasCompendio({ actualizado, total, paginas, borrar = [] }, tipo = "npc") {
+export async function guardarPaginasCompendio({ actualizado, total, paginas, borrar = [], meta = null }, tipo = "npc") {
     const { db, f, uid } = exigirUsuario();
     const { coleccion, campo } = COMPENDIOS[tipo];
     const lote = f.writeBatch(db);
     Object.entries(paginas).forEach(([n, texto]) => lote.set(f.doc(db, coleccion, uid, "paginas", String(n)), { [campo]: texto }));
     borrar.forEach(n => lote.delete(f.doc(db, coleccion, uid, "paginas", String(n))));
-    lote.set(f.doc(db, coleccion, uid), { paginas: total, actualizado });
+    lote.set(f.doc(db, coleccion, uid), { paginas: total, actualizado, ...(typeof meta === "string" ? { meta } : {}) });
     await lote.commit();
 }
 

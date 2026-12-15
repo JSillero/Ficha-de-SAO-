@@ -571,7 +571,8 @@ function moverArteDentro(pj, arte, origen, destino, objetivo) {
     return null;
 }
 
-/* Arte soltada en el catálogo: copia al de la sala (repetida: pregunta si sustituir) */
+/* Arte soltada en el catálogo: copia a la biblioteca del máster, en la campaña de la sala (repetida: pregunta si
+   sustituir; una de un jugador se sustituye en la sala) */
 function soltarEnCatalogo(estado, origen, modo) {
     const comun = panelEditable(estado, "comun");
     if (!comun.haySala) no("Entra en una sala para compartir artes en el catálogo.");
@@ -579,7 +580,7 @@ function soltarEnCatalogo(estado, origen, modo) {
     const arte = arteEnHueco(estado, origen) ?? no("No hay ninguna arte ahí.");
     if (arte.onirica) no("Las habilidades oníricas no van al catálogo.");
     const repetida = comun.artes.find(e => e.origen === "sala" && sinTildes(e.arte.nombre) === sinTildes(arte.nombre));
-    if (repetida && modo.sustituir === undefined) return { pregunta: `Ya hay un arte llamada ${arte.nombre} en el catálogo de la sala. ¿Sustituirla?` };
+    if (repetida && modo.sustituir === undefined) return { pregunta: `Ya hay un arte llamada ${arte.nombre} en el catálogo. ¿Sustituirla?` };
     if (repetida && !modo.sustituir) no("Se deja como estaba.");
     const limpia = cargarArte({ ...JSON.parse(JSON.stringify(arte)), equipada: false });
     const categoria = repetida?.categoria ?? categoriaPorDefecto(limpia);

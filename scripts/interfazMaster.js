@@ -4,6 +4,8 @@
  *   guardado); el + abre #modalPersonajesMaster para volver a añadir uno guardado o crear uno nuevo.
  * - Perfil (#modalPerfilMaster): crear un personaje o editar el de la ficha, con los mismos límites que la ficha.
  * interfaz.js llama a inicializarMaster con lo que necesita de la ficha (contexto). */
+import { getCampanaActual, visibleEn, nombreCampana } from "./campanas.js";
+import { metaPropio as metaCampanas } from "./compendioObjetos.js";
 import PJ, { HABILIDADES_LISTA, HABILIDADES_UNDERWORLD } from "./PJ.js";
 import * as master from "./personajesMaster.js";
 import {
@@ -602,14 +604,22 @@ function abrirPersonajesMaster() {
 }
 
 function pintarPersonajesMaster() {
-    const fuera = master.fueraDeSesion();
+    // Con campaña (en su sala): fichas «Campaña / Todas»; con Todas, los de otra campaña llevan su nombre
+    const campana = master.getCampanaSesion();
+    el("fichasCampanaPersonajes").hidden = !campana;
+    el("fichasCampanaPersonajes").querySelectorAll(".ficha-sao").forEach(b =>
+        b.setAttribute("aria-checked", String((b.dataset.ver === "todas") === verTodosPersonajes)));
+    const fuera = master.fueraDeSesion(campana && !verTodosPersonajes ? campana : undefined);
+    const meta = metaCampanas();
     el("listaPersonajesMaster").innerHTML = fuera.length ? fuera.map(p => {
         const r = p.resumen ?? {};
+        const otra = campana && p.campana && p.campana !== campana ? nombreCampana(p.campana, meta) : null;
         return `
         <div class="fila-objeto" data-id="${escaparHtml(p.id)}">
             <span class="objeto-icono">${iconoSao("personaje")}</span>
             <div class="objeto-info">
-                <div class="objeto-cabecera"><span class="objeto-nombre">${escaparHtml(r.nombre || "Sin nombre")}</span></div>
+                <div class="objeto-cabecera"><span class="objeto-nombre">${escaparHtml(r.nombre || "Sin nombre")}</span>${
+                    otra ? `<span class="objeto-cantidad">${escaparHtml(otra)}</span>` : ""}</div>
                 <div class="objeto-detalle">${r.pesadilla ? "" : `LV ${escaparHtml(r.nivel ?? "?")} · `}Iniciativa ${escaparHtml(Math.round((r.iniciativa ?? 0) * 10) / 10)}</div>
             </div>
             <div class="objeto-acciones">
@@ -617,16 +627,37 @@ function pintarPersonajesMaster() {
                 <button type="button" class="btn-objeto" data-accion="descartar" title="Borrar del navegador" aria-label="Borrar del navegador">${iconoSao("descartar")}</button>
             </div>
         </div>`;
-    }).join("") : `<p class="lista-vacia">Todos tus personajes guardados están en la sesión. Crea uno nuevo con "+ Crear personaje".</p>`;
+    }).join("") : `<p class="lista-vacia">${campana && !verTodosPersonajes
+        ? "No hay más personajes de esta campaña. Mira en «Todas» o crea uno nuevo con \"+ Crear personaje\"."
+        : "Todos tus personajes guardados están en la sesión. Crea uno nuevo con \"+ Crear personaje\"."}</p>`;
 }
+let verTodosPersonajes = false; // fichas «Campaña / Todas» de #modalPersonajesMaster
 
 function inicializarPersonajesMaster() {
+    el("fichasCampanaPersonajes").addEventListener("click", (e) => {
+        const ficha = e.target.closest(".ficha-sao");
+        if (!ficha) return;
+        reproducir("click");
+        verTodosPersonajes = ficha.dataset.ver === "todas";
+        pintarPersonajesMaster();
+    });
     el("listaPersonajesMaster").addEventListener("click", async (e) => {
         const boton = e.target.closest("button[data-accion]");
         const id = boton?.closest("[data-id]")?.dataset.id;
         if (!id) return;
         reproducir("click");
         if (boton.dataset.accion === "usar") {
+            // De otra campaña: pregunta si pasarlo a la de esta sala (si no, entra con la suya)
+            const campana = master.getCampanaSesion();
+            const suya = master.campanaDe(id);
+            if (campana && suya && suya !== campana) {
+                const meta = metaCampanas();
+                const nombre = master.datosPersonaje(id)?.resumen?.nombre || "Sin nombre";
+                if (await ctx.confirmar({ titulo: "Otra campaña",
+                    texto: `${nombre} es de la campaña ${nombreCampana(suya, meta) ?? "borrada"}. ¿Pasarlo a ${nombreCampana(campana, meta) ?? "esta campaña"}?` })) {
+                    master.setCampana(id, campana);
+                }
+            }
             master.anadirASesion(id);
             actualizarHudMaster();
             pintarPersonajesMaster();
@@ -2032,7 +2063,9 @@ const etiquetaPiso = (piso) => piso === null ? "Sin piso" : `Piso ${piso}`;
 function pintarCompendio() {
     el("estadoCompendio").textContent = textoEstadoCompendio();
     el("estadoCompendio").classList.toggle("error", estadoNube === "error");
-    const todas = compendio.listar();
+    // Solo las de la campaña de la sala y las de General que no se ocultan en ella (sin sala, todas)
+    const campana = getCampanaActual();
+    const todas = compendio.listar().filter(p => visibleEn(p, campana));
     // Filtro de piso: los pisos que hay (y "Sin piso" si alguna no tiene)
     const filtro = el("filtroPisoCompendio");
     const elegido = filtro.value;
@@ -2124,6 +2157,12 @@ async function sincronizarCompendio() {
         }
     }
     await subirCompendio();
+}
+
+/** Sincroniza el compendio de NPC si aún no se ha hecho en esta sesión (campañas, interfazCampanas.js). true si ha ido bien */
+export async function sincronizarCompendioNpc() {
+    await sincronizarCompendio();
+    return estadoNube !== "error" && sincronizado === getEstadoOnline().usuario?.uid;
 }
 
 /** Sube los cambios del compendio (si hay sesión y ya se ha sincronizado; si no, quedan pendientes) */

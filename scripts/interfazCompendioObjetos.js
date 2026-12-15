@@ -10,6 +10,7 @@
  *   abrirEditorObjeto, abrirCrearObjeto, confirmar, aviso, darObjeto(objeto) → { ok, texto }, objetosFicha() →
  *   [{ grupo, objeto }], pisoPersonaje(), crearVentanaHija(modal). */
 import * as compendio from "./compendioObjetos.js";
+import { getCampanaActual } from "./campanas.js";
 import { iconoSao } from "./iconos.js";
 import { escaparHtml } from "./html.js";
 import { reproducir } from "./sonidos.js";
@@ -65,8 +66,10 @@ function pintarCompendio() {
     // Los jugadores no ven los ocultos ni los de pisos superiores al de la sala (ni los que no tienen piso), y ven
     // primero los del piso de la sala: dentro de cada categoría, del piso más alto al más bajo
     const piso = pisoSala();
-    const todas = editor ? compendio.listar(fuente())
-        : compendio.listar(fuente()).filter(e => !e.oculto && e.piso !== null && e.piso <= piso)
+    // Solo los de la campaña de la sala y los de General que no se ocultan en ella (sin sala, todos)
+    const campana = getCampanaActual() ?? undefined;
+    const todas = editor ? compendio.listar(fuente(), campana)
+        : compendio.listar(fuente(), campana).filter(e => !e.oculto && e.piso !== null && e.piso <= piso)
             .sort((a, b) => ordenCategoria(a) - ordenCategoria(b)
                 || b.piso - a.piso || a.nombre.localeCompare(b.nombre));
     const eligiendo = Boolean(alElegir);
@@ -503,3 +506,10 @@ export function inicializarCompendioObjetos(contexto) {
     });
 }
 export { subirCambios as subirObjetosComunes };
+/** Máster: sincroniza con la nube si aún no se ha hecho en esta sesión (campañas, interfazCampanas.js). true si ha ido bien */
+export async function sincronizarObjetosComunes() {
+    await sincronizarMaster();
+    return estadoNube !== "error" && sincronizado === usuarioOnline();
+}
+/** Jugador: lee la copia del máster de la sala si ha cambiado (1 lectura del índice; nada si se leyó hace poco) */
+export const refrescarObjetosSala = () => cargarDeLaSala();

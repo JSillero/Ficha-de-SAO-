@@ -5,7 +5,11 @@
  * - npc: plantillas del compendio de NPC ({ id, json }, compendio.js)
  * - objetos: objetos comunes ({ id, piso, oculto?, json }, compendioObjetos.js; oculto = solo lo ve el máster)
  * - recetas: historial de creaciones (historialCreaciones.js)
- * - artes: catálogo de artes de la sala ({ id, categoria, arte })
+ * - artes: las de la biblioteca del máster ({ id, categoria, campana, ocultaEn, arte }, compendioObjetos.js) y las
+ *   compartidas por los jugadores en la sala ({ id, categoria, arte })
+ * Campañas (campanas.js): las entradas de npc, objetos y artes llevan su campaña; el paquete lleva la lista
+ * (campanas: [{ id, nombre }]) solo como referencia. Al importar, cada fila elige su destino ({ destino: "campana" |
+ * "general" }): la campaña de la sala (getCampanaActual) o General; sin sala, todo a General.
  * - personajes: personajes del máster que no son NPC ni mascotas ({ json }, personajesMaster.js); solo aquí
  * Al importar se leen también los ficheros antiguos de cada compendio y del historial. Cada entrada pasa a una fila
  * de la vista previa ({ apartado, datos, nombre, detalle, existe, decision }) y se aplica con su decisión:
@@ -15,6 +19,7 @@ import * as compendio from "./compendio.js";
 import * as compendioObjetos from "./compendioObjetos.js";
 import * as historial from "./historialCreaciones.js";
 import * as master from "./personajesMaster.js";
+import { GENERAL, getCampanaActual } from "./campanas.js";
 import { cargarArte, categoriaPorDefecto, normalizarCategoria, etiquetaCategoria } from "./artes.js";
 import { TIPOS_CREACION } from "./creacion.js";
 import { ARMAS } from "./equipamiento.js";
@@ -27,11 +32,9 @@ export const APARTADOS = {
     npc: { etiqueta: "NPC del compendio", icono: "compendio" },
     objetos: { etiqueta: "Objetos comunes", icono: "inventario" },
     recetas: { etiqueta: "Historial de creaciones", icono: "material" },
-    artes: { etiqueta: "Catálogo de artes de la sala", icono: "artes" },
+    artes: { etiqueta: "Artes del catálogo", icono: "artes" },
     personajes: { etiqueta: "Personajes", icono: "personaje" }
 };
-
-const normalizar = (texto) => String(texto ?? "").trim().toLocaleLowerCase();
 
 /* Exportar ____________________________________________________________________________ */
 
@@ -49,9 +52,15 @@ function personajesExportables() {
     }).filter(Boolean);
 }
 
-/* Artes de la sala para el fichero (artesSala de interfaz.js: [{ id, arte, categoria }]) */
-const artesExportables = (artesSala) => (artesSala ?? []).map(({ id, arte, categoria }) =>
-    ({ id, categoria: normalizarCategoria(categoria), arte: { ...arte } }));
+/* Artes para el fichero: las de la biblioteca (con su campaña) y las de los jugadores en la sala (artesSala de
+   interfaz.js: [{ id, arte, categoria }]; las del máster ya están en la biblioteca) */
+const artesExportables = (artesSala) => [
+    ...compendioObjetos.listarArtes().map(({ id, categoria, campana, ocultaEn, arte }) => {
+        const { id: _id, ...sinId } = arte;
+        return { id, categoria: normalizarCategoria(categoria), campana, ocultaEn, arte: sinId };
+    }),
+    ...(artesSala ?? []).filter(a => !compendioObjetos.entradaDe(a.id)).map(({ id, arte, categoria }) => ({ id, categoria: normalizarCategoria(categoria), arte: { ...arte } }))
+];
 
 /** Cuántas entradas tiene cada apartado (para la ventana de exportar) */
 export function contarApartados({ artesSala = [] } = {}) {
@@ -59,7 +68,7 @@ export function contarApartados({ artesSala = [] } = {}) {
         npc: compendio.entradasExportar().length,
         objetos: compendioObjetos.entradasExportar().length,
         recetas: historial.entradasExportar().length,
-        artes: (artesSala ?? []).length,
+        artes: artesExportables(artesSala).length,
         personajes: personajesExportables().length
     };
 }
@@ -74,7 +83,7 @@ export function crearPaquete(elegidos, { artesSala = [] } = {}) {
         personajes: personajesExportables
     };
     const apartados = Object.fromEntries(elegidos.filter(clave => fuentes[clave]).map(clave => [clave, fuentes[clave]()]));
-    return JSON.stringify({ tipo: TIPO_PAQUETE, version: VERSION_PAQUETE, apartados });
+    return JSON.stringify({ tipo: TIPO_PAQUETE, version: VERSION_PAQUETE, campanas: compendioObjetos.metaPropio().campanas, apartados });
 }
 
 /* Importar ____________________________________________________________________________ */
@@ -87,6 +96,7 @@ function leerArtes(lista) {
     return lista.map(datos => {
         if (!datos?.arte || typeof datos.arte !== "object") return null;
         const arte = cargarArte({ ...datos.arte, idCatalogo: null, equipada: false });
+        if (arte.onirica) return null;
         return { id: typeof datos.id === "string" ? datos.id : null, categoria: normalizarCategoria(datos.categoria), arte };
     }).filter(Boolean);
 }
@@ -181,8 +191,8 @@ function describir(apartado, datos) {
     return { nombre: "Sin nombre", detalle: "" };
 }
 
-/* La entrada que ya existe y que se sustituiría (id, o la entrada de la sala en las artes), o null */
-function existente(apartado, datos, artesSala) {
+/* La entrada que ya existe y que se sustituiría (id), o null. Artes: en la biblioteca, por id o nombre */
+function existente(apartado, datos) {
     if (apartado === "npc") {
         if (compendio.existe(datos.id)) return datos.id;
         try { return compendio.idPorNombre(JSON.parse(datos.json).nombre); } catch { return null; }
@@ -193,7 +203,8 @@ function existente(apartado, datos, artesSala) {
     }
     if (apartado === "recetas") return historial.buscarReceta(datos.clave)?.id ?? null;
     if (apartado === "artes") {
-        return (artesSala ?? []).find(a => a.id === datos.id) ?? (artesSala ?? []).find(a => normalizar(a.arte?.nombre) === normalizar(datos.arte.nombre)) ?? null;
+        if (compendioObjetos.entradaDe(datos.id)?.tipo === compendioObjetos.TIPO_ARTE) return datos.id;
+        return compendioObjetos.idArtePorNombre(datos.arte.nombre);
     }
     if (apartado === "personajes") {
         try {
@@ -205,9 +216,13 @@ function existente(apartado, datos, artesSala) {
     return null;
 }
 
-/** Una fila de la vista previa (también para rehacerla tras editar sus datos, conservando la decisión) */
-export function crearFila(apartado, datos, { artesSala = [], decision = null } = {}) {
-    const existe = existente(apartado, datos, artesSala);
+/* Apartados que van a una campaña */
+export const CON_CAMPANA = ["npc", "objetos", "artes"];
+
+/** Una fila de la vista previa (también para rehacerla tras editar sus datos, conservando la decisión y el destino).
+ *  destino: "campana" (la de la sala) o "general"; sin sala, "general" */
+export function crearFila(apartado, datos, { decision = null, destino = "campana" } = {}) {
+    const existe = existente(apartado, datos);
     // Objetos: oculto a los jugadores como venga en el fichero; si no lo trae y sustituye a uno oculto, oculto
     if (apartado === "objetos" && typeof datos.oculto !== "boolean") {
         datos = { ...datos, oculto: datos.oculto === true || Boolean(existe && compendioObjetos.estaOculto(existe)) };
@@ -215,7 +230,8 @@ export function crearFila(apartado, datos, { artesSala = [], decision = null } =
     // Una receta repetida no se puede añadir aparte (tendría la misma clave): solo sustituir o descartar
     const decisiones = existe ? (apartado === "recetas" ? ["sustituir", "descartar"] : ["sustituir", "nuevo", "descartar"]) : ["nuevo", "descartar"];
     return { apartado, datos, ...describir(apartado, datos), existe, decisiones,
-        decision: decisiones.includes(decision) ? decision : decisiones[0] };
+        decision: decisiones.includes(decision) ? decision : decisiones[0],
+        ...(CON_CAMPANA.includes(apartado) ? { destino: getCampanaActual() && destino !== "general" ? "campana" : "general" } : {}) };
 }
 
 /** Filas de la vista previa a partir de lo leído (leerFichero) */
@@ -233,16 +249,18 @@ function nombreLibre(nombre) {
     return `${nombre} (${Date.now().toString(36)})`.slice(0, 60);
 }
 
+/* Campaña a la que va una fila */
+const campanaDestino = (fila) => (fila.destino === "campana" && getCampanaActual()) || GENERAL;
+
 /**
- * Aplica las filas (sus decisiones). Las artes van todas juntas a guardarArtes(lista) (escritura por lotes en la sala).
+ * Aplica las filas (sus decisiones y destinos). Todo queda en local; quien llama sube lo cambiado (trasImportar).
  * @returns {Promise<{ hechos: object, personajes: string[], fallos: string[] }>} hechos: por apartado { nuevos,
  *   sustituidos }; personajes: ids de los personajes cambiados (para recargar la ficha si es uno de ellos)
  */
-export async function aplicarImportacion(filas, { guardarArtes = null } = {}) {
+export async function aplicarImportacion(filas) {
     const hechos = Object.fromEntries(Object.keys(APARTADOS).map(clave => [clave, { nuevos: 0, sustituidos: 0 }]));
     const fallos = [];
     const personajes = [];
-    const artes = [];
     const contar = (fila, ok) => {
         if (ok) hechos[fila.apartado][fila.decision === "sustituir" ? "sustituidos" : "nuevos"]++;
         else fallos.push(`${APARTADOS[fila.apartado].etiqueta}: ${fila.nombre}`);
@@ -250,17 +268,22 @@ export async function aplicarImportacion(filas, { guardarArtes = null } = {}) {
     filas.filter(fila => fila.decision !== "descartar").forEach(fila => {
         const { apartado, datos, decision, existe } = fila;
         const sustituir = decision === "sustituir" && existe;
+        const campana = campanaDestino(fila);
         if (apartado === "npc") {
-            contar(fila, sustituir ? compendio.sustituirImportada(existe, datos.json) : Boolean(compendio.anadirImportada(datos.json)));
+            contar(fila, sustituir ? compendio.sustituirImportada(existe, datos.json, campana) : Boolean(compendio.anadirImportada(datos.json, campana)));
         } else if (apartado === "objetos") {
             const objeto = JSON.parse(datos.json);
             const oculto = datos.oculto === true;
-            contar(fila, sustituir ? compendioObjetos.guardarObjeto(existe, objeto, datos.piso, oculto) : Boolean(compendioObjetos.anadirObjeto(objeto, datos.piso, oculto)));
+            contar(fila, sustituir
+                ? compendioObjetos.guardarObjeto(existe, objeto, datos.piso, oculto) && compendioObjetos.cambiarCampana(existe, campana)
+                : Boolean(compendioObjetos.anadirObjeto(objeto, datos.piso, oculto, campana)));
         } else if (apartado === "recetas") {
             contar(fila, sustituir ? historial.sustituirImportada(existe, datos) : Boolean(historial.anadirImportada(datos)));
         } else if (apartado === "artes") {
             const categoria = datos.categoria ?? categoriaPorDefecto(datos.arte);
-            artes.push({ fila, arte: datos.arte, categoria, id: sustituir ? existe.id : null, autorOriginal: sustituir ? existe : null });
+            contar(fila, sustituir
+                ? compendioObjetos.guardarArte(existe, datos.arte, { categoria }) && compendioObjetos.cambiarCampana(existe, campana)
+                : Boolean(compendioObjetos.anadirArte(datos.arte, { categoria, campana })));
         } else if (apartado === "personajes") {
             const pj = new PJ();
             pj.cargarJSON(JSON.parse(datos.json));
@@ -275,9 +298,5 @@ export async function aplicarImportacion(filas, { guardarArtes = null } = {}) {
             contar(fila, ok);
         }
     });
-    if (artes.length) {
-        const ids = guardarArtes ? await guardarArtes(artes.map(({ arte, categoria, id, autorOriginal }) => ({ arte, categoria, id, autorOriginal }))) : null;
-        artes.forEach(({ fila }) => contar(fila, Boolean(ids)));
-    }
     return { hechos, personajes, fallos };
 }

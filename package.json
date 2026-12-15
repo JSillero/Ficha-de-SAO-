@@ -60,7 +60,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "build:css": "npx sass css/main.scss:css/main.min.css --style=compressed",
-    "watch:css": "npx sass --watch css/main.scss:css/main.min.css --style=compressed"
+    "watch:css": "npx sass --watch css/main.scss:css/main.min.css --style=compressed",
+    "emulador": "node herramientas/emulador.mjs"
   },
   "author": "",
   "license": "ISC",

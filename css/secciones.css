@@ -3525,6 +3525,14 @@ body:not(.modo-master) #divEquipamiento .mods-equipo .quitar-mod {
     text-align: center;
 }
 
+/* Lista bajo la pregunta de #modalConfirmar (confirmarSao con lineas: lo que se borra al salir de una sala de prueba) */
+.lista-confirmar {
+    margin: 10px 0 0;
+    padding-left: 20px;
+    color: #5a5a5a;
+    font-size: 15px;
+}
+
 .personaje-sala.oculto .nombre-online {
     opacity: 0.55;
     font-style: italic;
@@ -3842,7 +3850,8 @@ body.modo-pesadilla .valor-npc[data-valor="puntosArteMax"] {
     font-weight: bold;
 }
 
-/* Modo lectura del máster (#avisoLectura, pintarAvisoLectura en interfaz.js): franja bajo la cabecera */
+/* Modo lectura del máster (#avisoLectura, pintarAvisoLectura en interfaz.js): franja bajo la cabecera.
+   La misma franja avisa de que se usa el emulador local de Firebase (#avisoEmulador, inicializarOnline en interfazOnline.js) */
 .aviso-lectura {
     padding: 6px 16px;
     background: #4D4D4D;
@@ -7476,3 +7485,31 @@ body.modo-lectura #divEquipamiento .btn-extras-equipo {
     .ir-rejilla { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
     .ir-elegido-nombre { max-width: 8em; }
 }
+
+/* Biblioteca de campañas del máster (#modalBiblioteca, interfazBiblioteca.js, pintar): reutiliza las tarjetas, el
+   fantasma y el resaltado del inventario rápido (.ir-*). Cada columna es una campaña (General la primera). Sticky como
+   las del inventario rápido: --tope lo pone ajustarTopes de interfazBiblioteca.js */
+.bib-columna .lista-objetos { min-height: 0; }
+/* Filtros (pintarFiltros) y grupos plegables por piso y tipo de cada columna (htmlGrupos) */
+.bib-filtros { margin-bottom: 6px; }
+.bib-columna .bib-piso { padding: 4px 0; border-top: 1px solid #e3d3a6; }
+.bib-columna .bib-piso > summary { font-size: 14px; color: #8a6d2a; }
+.bib-columna .bib-tipo { margin: 4px 0 0 10px; }
+.bib-columna .bib-tipo > summary { font-weight: normal; }
+.bib-columna .bib-tipo .lista-objetos { margin-top: 4px; }
+.bib-acciones { display: flex; grid-column: 2; grid-row: 1 / span 2; gap: 4px; }
+.bib-renombrar { width: 100%; grid-column: 1 / -1; }
+.fila-biblioteca { cursor: grab; touch-action: pan-y; user-select: none; }
+.fila-biblioteca.fija { cursor: default; background: #f4f4f4; }
+.fila-biblioteca .objeto-cabecera { flex-wrap: wrap; row-gap: 2px; }
+.fila-biblioteca.bib-levantada { opacity: 0.4; }
+.ir-arrastrando .bib-columna.ir-valido { outline: 2px dashed #27ae60; outline-offset: 2px; }
+.ir-arrastrando .bib-columna.ir-encima:not(.ir-valido) { outline: 2px solid #c0392b; outline-offset: 2px; }
+/* «Oculta en…» de una fila de General: una ficha por campaña, encendida = se ve en ella */
+.form-sao .fichas-sao.bib-oculta { justify-content: flex-start; margin: -2px 0 6px 40px; }
+
+/* Destino de una fila de importar (interfazPaqueteMaster.js, htmlFila): la campaña de la sala o General */
+.form-sao .ficha-sao.ficha-destino { white-space: nowrap; }
+
+/* Fichas «Campaña / Todas» de #modalPersonajesMaster (pintarPersonajesMaster en interfazMaster.js) */
+.fichas-campana-personajes .fichas-sao { margin-bottom: 10px; }

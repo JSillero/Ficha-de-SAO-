@@ -1,13 +1,15 @@
 /* Personajes del máster (modo ?master), sin DOM. Es la caché del modo máster, en localStorage:
  *   "fichaSAO.master" (índice, pequeño):
- *     { activo, personajes: { <idPersonaje>: { idNube, resumen } }, sesiones: { <código de sala o "local">: [id] } }
+ *     { activo, personajes: { <idPersonaje>: { idNube, resumen, campana? } }, sesiones: { <código de sala o "local">: [id] } }
  *   "fichaSAO.master.pj.<idPersonaje>" (uno por personaje): { json, guardada, nube }
  * - json: la ficha tal como está; guardada: la última copia guardada o cargada (aviso de cambios sin guardar);
  *   nube: la última copia subida a la nube (se suben solo los que han cambiado); idNube: su id en la nube.
  * - resumen: lo que pinta la cabecera, calculado al guardar (así no hay que cargar cada ficha).
  * - sesiones: qué personajes están en la cabecera. "local" sin sala propia; con ella, el código de la sala.
  * Cada personaje va en su propia clave para que escribir el activo (en cada cambio) no reescriba los demás.
- * Echar un personaje de la sesión no lo borra: sigue guardado y se puede volver a añadir. */
+ * Echar un personaje de la sesión no lo borra: sigue guardado y se puede volver a añadir.
+ * - campana: la campaña (campanas.js) de la sala en la que se usó; va en el índice y no en la ficha, así no cambia el
+ *   JSON del personaje. Sin ella, de antes de las campañas: se le pone la de la sala al entrar en ella con él. */
 import PJ from "./PJ.js";
 import { ESTADOS_INFO, estaActivo } from "./estados.js";
 import { esJefe, barrasJefe } from "./jefes.js";
@@ -19,6 +21,7 @@ export const SESION_LOCAL = "local";
 
 let indice = null;
 let claveSesion = SESION_LOCAL;
+let campanaSesion = null; // campaña de la sala de la sesión (null en la local)
 
 function leer() {
     if (indice) return indice;
@@ -132,9 +135,10 @@ export function datosPersonaje(id) {
 /** Todos los personajes guardados (sin las fichas): [{ id, idNube, resumen }] */
 export const todos = () => Object.entries(leer().personajes).map(([id, p]) => ({ id, ...p }));
 
-/** Guardados que no están en la sesión actual (para volver a añadirlos), por nombre */
-export const fueraDeSesion = () => todos()
-    .filter(p => !enSesion(p.id))
+/** Guardados que no están en la sesión actual (para volver a añadirlos), por nombre.
+ *  campana: solo los de esa campaña (y los que aún no tienen); undefined = todos */
+export const fueraDeSesion = (campana = undefined) => todos()
+    .filter(p => !enSesion(p.id) && (campana === undefined || !p.campana || p.campana === campana))
     .sort((a, b) => (a.resumen?.nombre ?? "").localeCompare(b.resumen?.nombre ?? ""));
 
 const normalizarNombre = (nombre) => String(nombre ?? "").trim().toLocaleLowerCase();
@@ -204,9 +208,11 @@ export function guardar(id, campos) {
             campos = { ...campos, resumen: resumenDeJson(ficha.json) };
         }
     }
+    const campana = campos.campana !== undefined ? campos.campana : (antes ? antes.campana : campanaSesion);
     d.personajes[id] = {
         idNube: campos.idNube !== undefined ? campos.idNube : (antes?.idNube ?? null),
-        resumen: campos.resumen ?? antes?.resumen ?? null
+        resumen: campos.resumen ?? antes?.resumen ?? null,
+        ...(campana ? { campana } : {})
     };
     return escribirIndice() && ok;
 }
@@ -254,6 +260,48 @@ export function quitarDeSesion(id) {
     sesion().splice(sesion().indexOf(id), 1);
     escribirIndice();
     return true;
+}
+
+/* Campañas ___________________________________________________________________ */
+
+/** Campaña de la sala de la sesión (la pone la interfaz). Los de la sesión que no tienen campaña reciben esta */
+export function setCampanaSesion(campana) {
+    campanaSesion = campana || null;
+    if (!campanaSesion) return;
+    const d = leer();
+    let cambiado = false;
+    sesion().forEach(id => {
+        if (d.personajes[id] && !d.personajes[id].campana) {
+            d.personajes[id].campana = campanaSesion;
+            cambiado = true;
+        }
+    });
+    if (cambiado) escribirIndice();
+}
+export const getCampanaSesion = () => campanaSesion;
+export const campanaDe = (id) => leer().personajes[id]?.campana ?? null;
+export function setCampana(id, campana) {
+    const p = leer().personajes[id];
+    if (!p) return;
+    if (campana) p.campana = campana; else delete p.campana;
+    escribirIndice();
+}
+
+/** Personajes de esa sesión que no están en ninguna otra (sala de prueba): [{ id, nombre, activo }] */
+export function soloEnSesion(clave) {
+    const d = leer();
+    const otras = new Set(Object.entries(d.sesiones).filter(([c]) => c !== clave).flatMap(([, ids]) => ids));
+    return (d.sesiones[clave] ?? []).filter(id => !otras.has(id))
+        .map(id => ({ id, nombre: d.personajes[id]?.resumen?.nombre || "Sin nombre", activo: id === d.activo }));
+}
+
+/** Olvida una sesión y borra los personajes que solo estaban en ella (salvo el activo). Devuelve los borrados */
+export function borrarSesion(clave) {
+    const solos = soloEnSesion(clave);
+    const d = leer();
+    delete d.sesiones[clave];
+    escribirIndice();
+    return solos.filter(p => borrar(p.id));
 }
 
 /** Borra un personaje guardado (de todas las sesiones). No se puede borrar el activo. */

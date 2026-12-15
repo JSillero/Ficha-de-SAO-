@@ -10,7 +10,7 @@ import { aplicarApartados } from "./inventarioRapido.js";
 import { cargarObjeto, crearInventarioVacio, capacidadInventario, aplicarEfectoEnObjetivo, aplicarEfectosPrevios, defensaSinEscudo, motivoEscudoInhabilitado } from "./objetos.js";
 import { cargarEfectos } from "./efectosEquipo.js";
 import { puedeBloquear, bloquearConEscudo, levantarEscudo, golpeDeArteBloqueable, artesParaBloquear, bloquearArte, pasivasAlBloquear, golpeDevuelto } from "./escudo.js";
-import { setArtesPrestadas, artesPrestadas, duenoPrestadas, cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles, tirarDadoArte, arteConCara, calcularDannoArte } from "./artes.js";
+import { pisoDeArte, setArtesPrestadas, artesPrestadas, duenoPrestadas, cargarArte, artesEquipadas, ranurasUsadas, motivoRequisitos, desbloqueosDisponibles, tirarDadoArte, arteConCara, calcularDannoArte } from "./artes.js";
 import { convertirEnJefe, copiarFase, aplicarFase, esJefe, faseActual, numeroFases } from "./jefes.js";
 import { limpiarPesadilla } from "./npc.js";
 import { aplicarDanno, activarEstado } from "./estados.js";
@@ -27,7 +27,9 @@ import { prepararInstrumento } from "./instrumentos.js";
 import { prepararAtaque, calcularDannoLanzamiento } from "./ataque.js";
 import { tablaDificultad, posicionEscalera, habilidadesTirada, cargarHabilidadesTirada, tiradaMedia, HABILIDADES_TIRADA,
     CARACTERISTICA_ALTA } from "./dificultad.js";
-import { maxHabilidadNivel, rangoPiso } from "./pisos.js";
+import { maxHabilidadNivel, rangoPiso, pisoPorRequisitos } from "./pisos.js";
+import * as campanas from "./campanas.js";
+import * as biblioteca from "./biblioteca.js";
 
 /* Ids de la interfaz que no coinciden con el nombre del campo en PJ */
 const ALIAS_INTERFAZ = { arte: "puntosArte" };
@@ -88,6 +90,7 @@ export function crearPersonajePrueba() {
     pj.esJefe = false;
     pj.esPesadilla = false;
     pj.esMascota = false; // mascota: comprobarMascota en interfaz.js
+    pj.noConvencible = false;
     pj.nivelesPendientes = 0;
 
     ESTADOS_LISTA.forEach((estado, i) => {
@@ -997,4 +1000,57 @@ export function comprobarInventarioRapido() {
     aplicarApartados(c, { inventario: [{ tipo: "comida", nombre: "Pan", cantidad: 99 }, "basura"], valores: { cor: -5, vida: 99999 } });
     if (c.inventario[0]?.nombre !== "Pan" || c.cor !== 0 || c.vida !== c.vidaMax) fallos.push("aplicarApartados no valida lo recibido.");
     return fallos.map(f => `Inventario rápido: ${f}`);
+}
+
+/* Campañas del máster y biblioteca (campanas.js, biblioteca.js, piso de las artes). artesFijas: las de data/artes.json,
+   para comprobar el reparto de pisos esperado. No toca los almacenes. Lista de fallos (vacía si todo va bien) */
+export function comprobarCampanas(artesFijas = null) {
+    const fallos = [];
+    const { meta: m1, campana: a } = campanas.conCampanaNueva(null, "Aincrad");
+    const { meta, campana: b } = campanas.conCampanaNueva(m1, "aincrad");
+    if (b.nombre !== "aincrad 2") fallos.push(`Nombre repetido: ${b.nombre} (esperado «aincrad 2»).`);
+    if (!campanas.motivoNombreCampana("General", meta)) fallos.push("Deja llamar General a una campaña.");
+    // Visibilidad
+    const general = { campana: campanas.GENERAL, ocultaEn: [b.id] };
+    if (!campanas.visibleEn(general, a.id) || campanas.visibleEn(general, b.id)) fallos.push("«Oculta en…» de General no filtra.");
+    if (campanas.visibleEn({ campana: a.id }, b.id) || !campanas.visibleEn({ campana: a.id }, null)) fallos.push("Una entrada de campaña se ve en otra (o no se ve sin sala).");
+    if (!campanas.visibleEn({}, b.id)) fallos.push("Lo de antes de las campañas no cuenta como General.");
+    // Piso de las artes
+    const piso = (requisitos) => pisoPorRequisitos(requisitos);
+    if (piso([]) !== 1) fallos.push("Sin requisitos no da piso 1.");
+    if (piso([{ tipo: "caracteristica", clave: "fortaleza", valor: 99 }]) !== 1) fallos.push("Las características cuentan para el piso.");
+    const alto = piso([{ tipo: "nivel", valor: 60 }]);
+    if (piso([{ tipo: "nivel", valor: 60, alternativo: true }, { tipo: "nivel", valor: 1, alternativo: true }]) !== 1) fallos.push("De los alternativos no coge el menor.");
+    if (piso([{ tipo: "nivel", valor: 60 }, { tipo: "nivel", valor: 1 }]) !== alto) fallos.push("De los obligatorios no coge el mayor.");
+    if (pisoDeArte(cargarArte({ nombre: "X", piso: 7, requisitos: [] })) !== 7) fallos.push("El piso fijo de un arte no manda.");
+    if (cargarArte(JSON.parse(JSON.stringify(cargarArte({ nombre: "X", piso: 7 })))).piso !== 7) fallos.push("El piso no sobrevive a guardar y cargar.");
+    if (cargarArte({ nombre: "X", piso: 500 }).piso !== undefined) fallos.push("Acepta un piso fuera de 1-100.");
+    if (Array.isArray(artesFijas) && artesFijas.length) {
+        const reparto = {};
+        artesFijas.forEach(x => { const p = pisoDeArte(x); reparto[p] = (reparto[p] ?? 0) + 1; });
+        if (artesFijas.length === 52 && JSON.stringify(reparto) !== JSON.stringify({ 1: 23, 2: 20, 3: 3, 5: 5, 25: 1 }))
+            fallos.push(`Pisos de las 52 artes: ${JSON.stringify(reparto)} (esperado 1:23, 2:20, 3:3, 5:5, 25:1).`);
+    }
+    // Biblioteca: mover, copiar, ocultar, borrar solo vacías, deshacer
+    const entrada = (id, campana, extra = {}) => ({ id, tipo: "objetos", nombre: id, piso: 1, campana, ocultaEn: [], datos: {}, ...extra });
+    const borrador = { meta, contador: 0, pila: [],
+        entradas: [entrada("pan", a.id), entrada("fija", campanas.GENERAL, { tipo: "artes", fija: true }), entrada("tajo", a.id, { tipo: "artes", autor: "Kirito" })] };
+    borrador.original = JSON.stringify({ meta: borrador.meta, entradas: borrador.entradas });
+    if (!biblioteca.motivoSoltar(borrador, "fija", a.id, false)) fallos.push("Deja mover un arte fijo.");
+    if (!biblioteca.motivoBorrar(borrador, a.id)) fallos.push("Deja borrar una campaña con contenido.");
+    biblioteca.soltar(borrador, "pan", campanas.GENERAL, true);
+    if (borrador.entradas.filter(e => e.nombre === "pan").length !== 2) fallos.push("Copiar no duplica la entrada.");
+    biblioteca.soltar(borrador, "tajo", b.id, false);
+    const tajo = borrador.entradas.find(e => e.id === "tajo");
+    if (tajo.campana !== b.id || tajo.autor || tajo.deSala !== "tajo") fallos.push("Mover un arte de jugador no lo pasa a la biblioteca.");
+    biblioteca.alternarOculta(borrador, "fija", a.id);
+    if (!campanas.ocultaFijaEn(borrador.meta, "fija").includes(a.id)) fallos.push("Ocultar un arte fijo no va al meta.");
+    biblioteca.deshacer(borrador);
+    biblioteca.deshacer(borrador);
+    biblioteca.soltar(borrador, "pan", campanas.GENERAL, false);
+    if (biblioteca.motivoBorrar(borrador, a.id) || !biblioteca.borrarCampana(borrador, a.id)) fallos.push("No deja borrar una campaña vacía.");
+    if (campanas.listar(borrador.meta).some(c => c.id === a.id)) fallos.push("La campaña borrada sigue en el meta.");
+    while (biblioteca.deshacer(borrador)) { /* hasta el principio */ }
+    if (biblioteca.hayCambios(borrador)) fallos.push("Deshacer no vuelve al principio.");
+    return fallos.map(f => `Campañas: ${f}`);
 }

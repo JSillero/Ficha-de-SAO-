@@ -5,7 +5,9 @@
  * - Páginas: para no pasar el límite de 1 MB de un documento de Firestore, las entradas se reparten en páginas
  *   de menos de tamanoMaxPagina bytes. Una nueva va a la última página; si no cabe, se abre otra. Solo se suben
  *   las páginas cambiadas (cambiadas).
- * - Caché en localStorage (clave) = { actualizado, pendiente, cambiadas, total, entradas, dueno }.
+ * - Caché en localStorage (clave) = { actualizado, pendiente, cambiadas, total, entradas, dueno, meta }.
+ *   meta = datos del almacén entero (objeto JSON o null) que van en el índice de la nube, no en una página
+ *   (objetos comunes: campañas y artes fijas ocultas, campanas.js). Cambiarlo marca cambios sin tocar páginas.
  *   pendiente = hay cambios sin subir. actualizado = hora del último cambio (ms), para saber si manda la copia
  *   local o la de la nube. dueno = uid con el que se sincronizó.
  * cargarEntrada(datos) normaliza una entrada (guardada, de la nube o importada) o devuelve null si no vale. */
@@ -19,7 +21,7 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
     let tamanoMaxPagina = TAMANO_MAX_PAGINA;
     let estado = null;
 
-    const vacio = () => ({ actualizado: 0, pendiente: false, cambiadas: [], total: 0, entradas: [], dueno: null });
+    const vacio = () => ({ actualizado: 0, pendiente: false, cambiadas: [], total: 0, entradas: [], dueno: null, meta: null });
     const cargar = (datos) => {
         const entrada = cargarEntrada(datos);
         if (!entrada) return null;
@@ -42,6 +44,7 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
         estado.entradas = estado.entradas.map(cargar).filter(Boolean);
         estado.cambiadas = Array.isArray(estado.cambiadas) ? estado.cambiadas.filter(Number.isInteger) : [];
         estado.total = Math.max(Number(estado.total) || 0, ...estado.entradas.map(e => e.pagina + 1), 0);
+        if (!estado.meta || typeof estado.meta !== "object") estado.meta = null;
         return estado;
     }
 
@@ -97,8 +100,23 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
         return { total: d.total, entradas: d.entradas.length, pendiente: d.pendiente, actualizado: d.actualizado, dueno: d.dueno ?? null };
     };
 
+    const textoMeta = (meta) => (meta ? JSON.stringify(meta) : null);
+    const leerMeta = (texto) => {
+        if (typeof texto !== "string") return null;
+        try { const m = JSON.parse(texto); return m && typeof m === "object" ? m : null; } catch { return null; }
+    };
+
     return {
         entradas: () => leer().entradas,
+        /** Datos del almacén entero (objeto o null; no lo cambies sin setMeta) */
+        meta: () => leer().meta,
+        /** Cambia el meta y lo marca para subir (sin páginas) */
+        setMeta(meta) {
+            const d = leer();
+            d.meta = meta && typeof meta === "object" ? JSON.parse(JSON.stringify(meta)) : null;
+            marcar();
+            escribir();
+        },
         porId,
         existe: (id) => Boolean(id && porId(id)),
         info,
@@ -116,10 +134,11 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
             escribir();
             return entrada;
         },
-        /** Sustituye los datos de una entrada (mismo id y, si cabe, misma página). null si no existe o no vale. */
+        /** Sustituye los datos de una entrada (mismo id y, si cabe, misma página). Los campos de texto que no se pasan
+            se conservan (p. ej. la campaña al editar el objeto). null si no existe o no vale. */
         sustituir(id, datos) {
             const anterior = porId(id);
-            const nueva = anterior ? cargar({ ...datos, id }) : null;
+            const nueva = anterior ? cargar({ ...texto(anterior), ...datos, id }) : null;
             if (!nueva) return null;
             const paginaAntes = anterior.pagina;
             Object.assign(anterior, nueva, { pagina: paginaAntes });
@@ -157,7 +176,7 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
                 if (n < d.total) paginas[n] = JSON.stringify(dePagina(n).map(texto));
                 else borrar.push(n);
             });
-            return { actualizado: d.actualizado, total: d.total, paginas, borrar };
+            return { actualizado: d.actualizado, total: d.total, paginas, borrar, meta: textoMeta(d.meta) };
         },
         /** La subida ha ido bien: ya no hay cambios pendientes (salvo que haya cambiado mientras se subía) */
         marcarSubido(actualizado) {
@@ -175,8 +194,8 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
             if (!d.actualizado) d.actualizado = Date.now();
             escribir();
         },
-        /** Pone el de la nube ({ actualizado, paginas: [texto] }) en lugar del local */
-        cargarDeNube({ actualizado, paginas }) {
+        /** Pone el de la nube ({ actualizado, paginas: [texto], meta: texto|null }) en lugar del local */
+        cargarDeNube({ actualizado, paginas, meta = null }) {
             const entradas = [];
             paginas.forEach((textoPagina, n) => {
                 let lista = [];
@@ -186,7 +205,8 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
                     if (e) entradas.push(e);
                 });
             });
-            estado = { actualizado: Number(actualizado) || 0, pendiente: false, cambiadas: [], total: paginas.length, entradas, dueno: estado?.dueno ?? null };
+            estado = { actualizado: Number(actualizado) || 0, pendiente: false, cambiadas: [], total: paginas.length, entradas, dueno: estado?.dueno ?? null,
+                meta: leerMeta(meta) };
             return escribir();
         },
 
@@ -198,6 +218,8 @@ export function crearAlmacenPaginado({ clave, cargarEntrada, camposTexto, claveL
         },
         /** Entrada reducida a lo que se guarda (para importar) */
         texto,
+        /** Meta de la nube (texto) a objeto */
+        leerMeta,
         /** Añade entradas importadas (con id nuevo si ya hay una con el suyo) y reparte las páginas */
         importar(lista, nuevoId) {
             const d = leer();
